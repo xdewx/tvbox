@@ -2,7 +2,8 @@
 
 本仓库 fork 自 [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS)。
 `custom` 是默认分支，保存自己的改动；`main` 只跟踪上游源码。
-[xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) 从 `custom` 的指定提交构建 APK。
+[xdewx/tvbox-builder 的 `custom` 分支](https://github.com/xdewx/tvbox-builder/tree/custom)
+从本仓库 `custom` 的指定提交构建 APK。
 
 ## 仓库与分支
 
@@ -11,7 +12,7 @@
 | [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS) | 源码上游；它 fork 自 [llazyl/TVBox](https://github.com/llazyl/TVBox) | 上游维护 |
 | [`xdewx/tvbox:main`](https://github.com/xdewx/tvbox/tree/main) | 上游跟踪分支，不放定制提交 | 切换到此分支后使用 **Sync fork → Update branch** |
 | [`xdewx/tvbox:custom`](https://github.com/xdewx/tvbox/tree/custom) | 默认分支；自用 App 源码 | 功能 PR；审查后合入 `main` 的更新 |
-| [xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) | 构建及发布流程 | 独立维护；构建 `custom` |
+| [xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) | 默认 `custom` 维护构建；`master` 跟踪 j4Uq | 构建本仓库的 `custom` |
 | [xdewx/tvbox-legacy](https://github.com/xdewx/tvbox-legacy) | 原 CatVod fork 的完整历史 | 保留，不再作为构建来源 |
 
 旧仓库的 2022 年原版提交保存在
