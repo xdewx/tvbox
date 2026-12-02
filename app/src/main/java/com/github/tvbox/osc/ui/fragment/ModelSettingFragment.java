@@ -154,6 +154,20 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvDebugOpen.setText(Hawk.get(HawkConfig.DEBUG_OPEN, false) ? "已打开" : "已关闭");
         tvParseWebView.setText(Hawk.get(HawkConfig.PARSE_WEBVIEW, true) ? "系统自带" : "XWalkView");
         tvApi.setText(Hawk.get(HawkConfig.API_URL, ""));
+        TextView rustFsTlsText = findViewById(R.id.rustFsTlsText);
+        rustFsTlsText.setText(Hawk.get(HawkConfig.RUSTFS_RELAXED_TLS, false) ? "跳过（仅限配置文件）" : "严格校验");
+        findViewById(R.id.llRustFsTls).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                FastClickCheckUtil.check(view);
+                boolean enabled = !Hawk.get(HawkConfig.RUSTFS_RELAXED_TLS, false);
+                Hawk.put(HawkConfig.RUSTFS_RELAXED_TLS, enabled);
+                rustFsTlsText.setText(enabled ? "跳过（仅限配置文件）" : "严格校验");
+                if (enabled) {
+                    Toast.makeText(mContext, "仅作用于 RustFS sources 下的 JSON/JS；远程配置可执行脚本，请确认信任该服务器", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
         refreshApiLineText();
 
         tvDns.setText(OkGoHelper.dnsHttpsList.get(Hawk.get(HawkConfig.DOH_URL, 0)));
