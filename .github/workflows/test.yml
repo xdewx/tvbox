@@ -16,6 +16,7 @@ on:
 
 jobs:
   build:
+    if: github.repository == 'q215613905/TVBoxOS'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -147,6 +148,7 @@ jobs:
         run: |
           echo "commit=" >> $GITHUB_ENV
   clean:
+    if: github.repository == 'q215613905/TVBoxOS'
     needs: build
     runs-on: ubuntu-latest
     steps:
