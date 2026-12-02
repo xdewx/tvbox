@@ -2,14 +2,14 @@ package com.github.catvod.net;
 
 import androidx.collection.ArrayMap;
 
-import com.github.tvbox.osc.util.SSL.SSLSocketFactoryCompat;
 import com.github.tvbox.osc.util.OkGoHelper;
+import com.github.tvbox.osc.util.RustFsTlsPolicy;
+import com.github.tvbox.osc.util.HawkConfig;
+import com.orhanobut.hawk.Hawk;
 
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.X509TrustManager;
 
 import okhttp3.Call;
 import okhttp3.FormBody;
@@ -36,8 +36,12 @@ public class OkHttp {
         OkHttpClient base = OkGoHelper.getDefaultClient();
         if (base != null) return client = base.newBuilder().dns(dns()).build();
         OkHttpClient.Builder builder = new OkHttpClient.Builder().dns(dns()).proxySelector(OkGoHelper.proxySelector()).proxyAuthenticator(OkGoHelper.proxyAuthenticator()).connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT, TimeUnit.MILLISECONDS).writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS);
-        setOkHttpSsl(builder);
         return client = builder.build();
+    }
+
+    private static OkHttpClient client(String url) {
+        return RustFsTlsPolicy.allowsRelaxedTls(url, Hawk.get(HawkConfig.RUSTFS_RELAXED_TLS, false))
+                ? OkGoHelper.getClientForUrl(url) : client();
     }
 
     public static OkHttpClient player() {
@@ -83,7 +87,7 @@ public class OkHttp {
 
     public static String string(String url, long timeout) {
         if (url == null || !url.startsWith("http")) return "";
-        try (Response res = newCall(client(timeout), url).execute()) {
+        try (Response res = newCall(client(url).newBuilder().connectTimeout(timeout, TimeUnit.MILLISECONDS).readTimeout(timeout, TimeUnit.MILLISECONDS).writeTimeout(timeout, TimeUnit.MILLISECONDS).build(), url).execute()) {
             return res.body() != null ? res.body().string() : "";
         } catch (Exception e) {
             e.printStackTrace();
@@ -102,11 +106,11 @@ public class OkHttp {
     }
 
     public static Call newCall(String url) {
-        return client().newCall(new Request.Builder().url(url).build());
+        return client(url).newCall(new Request.Builder().url(url).build());
     }
 
     public static Call newCall(String url, String tag) {
-        return client().newCall(new Request.Builder().url(url).tag(tag).build());
+        return client(url).newCall(new Request.Builder().url(url).tag(tag).build());
     }
 
     public static Call newCall(OkHttpClient client, String url) {
@@ -118,19 +122,20 @@ public class OkHttp {
     }
 
     public static Call newCall(String url, Map<String, String> headers) {
-        return client().newCall(new Request.Builder().url(url).headers(headers(headers)).build());
+        return client(url).newCall(new Request.Builder().url(url).headers(headers(headers)).build());
     }
 
     public static Call newCall(String url, Map<String, String> headers, ArrayMap<String, String> params) {
-        return client().newCall(new Request.Builder().url(buildUrl(url, params)).headers(headers(headers)).build());
+        HttpUrl target = buildUrl(url, params);
+        return client(target.toString()).newCall(new Request.Builder().url(target).headers(headers(headers)).build());
     }
 
     public static Call newCall(String url, Map<String, String> headers, RequestBody body) {
-        return client().newCall(new Request.Builder().url(url).headers(headers(headers)).post(body).build());
+        return client(url).newCall(new Request.Builder().url(url).headers(headers(headers)).post(body).build());
     }
 
     public static Call newCall(String url, RequestBody body, String tag) {
-        return client().newCall(new Request.Builder().url(url).post(body).tag(tag).build());
+        return client(url).newCall(new Request.Builder().url(url).post(body).tag(tag).build());
     }
 
     public static Call newCall(OkHttpClient client, String url, RequestBody body) {
@@ -164,30 +169,6 @@ public class OkHttp {
     private static Headers headers(Map<String, String> headers) {
         return headers == null ? new Headers.Builder().build() : Headers.of(headers);
     }
-
-    private static void setOkHttpSsl(OkHttpClient.Builder builder) {
-        try {
-            SSLSocketFactory sslSocketFactory = new SSLSocketFactoryCompat(TRUST_ALL_CERT);
-            builder.sslSocketFactory(sslSocketFactory, TRUST_ALL_CERT);
-            builder.hostnameVerifier((hostname, session) -> true);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static final X509TrustManager TRUST_ALL_CERT = new X509TrustManager() {
-        @Override
-        public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) {
-        }
-
-        @Override
-        public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) {
-        }
-
-        @Override
-        public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-            return new java.security.cert.X509Certificate[]{};
-        }
-    };
 
     private static HttpUrl buildUrl(String url, ArrayMap<String, String> params) {
         HttpUrl.Builder builder = HttpUrl.parse(url).newBuilder();

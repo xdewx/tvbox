@@ -376,7 +376,7 @@ public class ApiConfig {
                             .url(requestUrl)
                             .header("User-Agent", userAgent)
                             .build();
-                    okhttp3.OkHttpClient client = OkGoHelper.getDefaultClient();
+                    okhttp3.OkHttpClient client = OkGoHelper.getClientForUrl(requestUrl);
                     if (client == null) client = com.github.catvod.net.OkHttp.client();
                     response = client.newCall(request).execute();
                     if (!response.isSuccessful()) {

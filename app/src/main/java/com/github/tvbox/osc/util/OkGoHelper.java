@@ -16,7 +16,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.lzy.okgo.OkGo;
-import com.lzy.okgo.https.HttpsUtils;
 import com.lzy.okgo.interceptor.HttpLoggingInterceptor;
 import com.lzy.okgo.model.HttpHeaders;
 import com.orhanobut.hawk.Hawk;
@@ -25,7 +24,6 @@ import com.squareup.picasso.Picasso;
 import java.io.File;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.security.cert.CertificateException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -100,12 +98,6 @@ public class OkGoHelper {
         builder.proxySelector(proxySelector());
         builder.proxyAuthenticator(proxyAuthenticator());
 
-
-        try {
-            setOkHttpSsl(builder);
-        } catch (Throwable th) {
-            th.printStackTrace();
-        }
 
 //        builder.dns(dnsOverHttps);
         builder.dns(new CustomDns());
@@ -197,11 +189,6 @@ public class OkGoHelper {
             loggingInterceptor.setColorLevel(Level.OFF);
         }
         builder.addInterceptor(loggingInterceptor);
-        try {
-            setOkHttpSsl(builder);
-        } catch (Throwable th) {
-            th.printStackTrace();
-        }
         builder.cache(new Cache(new File(App.getInstance().getCacheDir().getAbsolutePath(), "dohcache"), 100 * 1024 * 1024));
         OkHttpClient dohClient = builder.build();
         String dohUrl = getDohUrl(Hawk.get(HawkConfig.DOH_URL, 0));
@@ -296,12 +283,30 @@ public class OkGoHelper {
     static OkHttpClient defaultClient = null;
     static OkHttpClient noRedirectClient = null;
 
+    private static final X509TrustManager RUSTFS_TRUST_ALL = new X509TrustManager() {
+        @Override public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) { }
+        @Override public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) { }
+        @Override public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+    };
+    private static final SSLSocketFactory RUSTFS_SSL_SOCKET_FACTORY = new SSLSocketFactoryCompat(RUSTFS_TRUST_ALL);
+
     public static OkHttpClient getDefaultClient() {
         return defaultClient;
     }
 
     public static OkHttpClient getNoRedirectClient() {
         return noRedirectClient;
+    }
+
+    public static OkHttpClient getClientForUrl(String url) {
+        OkHttpClient base = defaultClient != null ? defaultClient : new OkHttpClient.Builder().build();
+        if (!RustFsTlsPolicy.allowsRelaxedTls(url, Hawk.get(HawkConfig.RUSTFS_RELAXED_TLS, false))) return base;
+        return base.newBuilder()
+                .sslSocketFactory(RUSTFS_SSL_SOCKET_FACTORY, RUSTFS_TRUST_ALL)
+                .hostnameVerifier((hostname, session) -> RustFsTlsPolicy.HOST.equalsIgnoreCase(hostname))
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build();
     }
 
     public static OkHttpClient getItvClient() {
@@ -333,12 +338,6 @@ public class OkGoHelper {
         builder.dns(new CustomDns());
         builder.proxySelector(proxySelector());
         builder.proxyAuthenticator(proxyAuthenticator());
-        try {
-            setOkHttpSsl(builder);
-        } catch (Throwable th) {
-            th.printStackTrace();
-        }
-
         HttpHeaders.setUserAgent(Version.userAgent());
 
         OkHttpClient okHttpClient = builder.build();
@@ -377,12 +376,6 @@ public class OkGoHelper {
         builder.dns(new CustomDns());
         builder.proxySelector(proxySelector());
         builder.proxyAuthenticator(proxyAuthenticator());
-        try {
-            setOkHttpSsl(builder);
-        } catch (Throwable th) {
-            th.printStackTrace();
-        }
-
         HttpHeaders.setUserAgent(Version.userAgent());
 
         OkHttpClient okHttpClient = builder.build();
@@ -409,29 +402,4 @@ public class OkGoHelper {
         Picasso.setSingletonInstance(picasso);
     }
 
-    private static synchronized void setOkHttpSsl(OkHttpClient.Builder builder) {
-        try {
-            // 自定义一个信任所有证书的TrustManager，添加SSLSocketFactory的时候要用到
-            final X509TrustManager trustAllCert =
-                    new X509TrustManager() {
-                        @Override
-                        public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) throws CertificateException {
-                        }
-
-                        @Override
-                        public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) throws CertificateException {
-                        }
-
-                        @Override
-                        public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-                            return new java.security.cert.X509Certificate[]{};
-                        }
-                    };
-            final SSLSocketFactory sslSocketFactory = new SSLSocketFactoryCompat(trustAllCert);
-            builder.sslSocketFactory(sslSocketFactory, trustAllCert);
-            builder.hostnameVerifier(HttpsUtils.UnSafeHostnameVerifier);
-        } catch (Exception e) {
-            throw new RuntimeException(e);
-        }
-    }
 }
