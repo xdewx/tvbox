@@ -1,45 +1,35 @@
 # TVBox（xdewx 定制版）
 
-本仓库维护 TVBox 应用源码。APK 由
-[xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) 从本仓库的指定提交构建；
-构建流程与应用代码分别演进。
+本仓库 fork 自 [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS)。
+`main` 跟踪上游源码，`custom` 保存自己的改动。
+[xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) 从 `custom` 的指定提交构建 APK。
 
-## 仓库关系
+## 仓库与分支
 
-| 关系 | 仓库 | 说明 |
+| 位置 | 用途 | 更新方式 |
 | --- | --- | --- |
-| GitHub 登记的 fork 父仓库 | [CatVodTVOfficial/TVBoxOSC](https://github.com/CatVodTVOfficial/TVBoxOSC) | 当前无法访问；页面上的「Sync fork」仍指向它 |
-| 应用源码同步目标 | [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS) | 通过待审 PR 引入后续提交 |
-| q215613905 的 fork 父仓库 | [llazyl/TVBox](https://github.com/llazyl/TVBox) | GitHub 仓库关系；它与 q215613905 已分别演进 |
-| 自用打包仓库 | [xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) | fork 自 [j4Uq/TVBoxOSC](https://github.com/j4Uq/TVBoxOSC) |
+| [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS) | 源码上游；它 fork 自 [llazyl/TVBox](https://github.com/llazyl/TVBox) | 上游维护 |
+| [`xdewx/tvbox:main`](https://github.com/xdewx/tvbox/tree/main) | 保持与 q215613905 同步，不放定制提交 | GitHub **Sync fork → Update branch** |
+| [`xdewx/tvbox:custom`](https://github.com/xdewx/tvbox/tree/custom) | 自用 App 源码 | 功能 PR；审查后合入 `main` 的更新 |
+| [xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) | 构建及发布流程 | 独立维护；构建 `custom` |
+| [xdewx/tvbox-legacy](https://github.com/xdewx/tvbox-legacy) | 原 CatVod fork 的完整历史 | 保留，不再作为构建来源 |
 
-2022 年的原版提交保存在
-[`original-20220718-e8c12d2`](https://github.com/xdewx/tvbox/tree/original-20220718-e8c12d2)
-标签中。仓库 fork 关系和 Git 提交祖先关系的图见
+旧仓库的 2022 年原版提交保存在
+[`original-20220718-e8c12d2`](https://github.com/xdewx/tvbox-legacy/tree/original-20220718-e8c12d2)
+标签中。fork 关系图与 Git 提交祖先关系图见
 [builder README](https://github.com/xdewx/tvbox-builder#仓库关系)。
 
-## 通过按钮同步源码
+## 同步上游
 
-| 仓库 | 推荐入口 | 实际同步目标 | 默认分支 |
-| --- | --- | --- | --- |
-| `xdewx/tvbox` | [Actions：Run workflow](https://github.com/xdewx/tvbox/actions/workflows/propose-upstream.yml) | `q215613905/TVBoxOS` | 仅在审查并合并 PR 后更新 |
-| `xdewx/tvbox-builder` | [Actions：Run workflow](https://github.com/xdewx/tvbox-builder/actions/workflows/propose-upstream.yml) | `j4Uq/TVBoxOSC` | 仅在审查并合并 PR 后更新 |
+1. 在本仓库 `main` 页面点击 **Sync fork → Update branch**，只更新 `main`。
+   不使用 **Discard commits**；若 GitHub 提示无法正常同步，先检查上游与 `main` 的差异。
+2. 打开 [比较页面](https://github.com/xdewx/tvbox/compare/custom...main)，
+   以 `custom` 为 base、`main` 为 compare 创建 PR。检查文件差异，解决冲突后合并。
+3. 定制功能从 `custom` 拉功能分支，经 PR 合回 `custom`。
+   builder 始终构建 `custom`，不会自动构建尚未合入的上游提交。
 
-1. 打开 [Actions · Propose TVBoxOS upstream updates](https://github.com/xdewx/tvbox/actions/workflows/propose-upstream.yml)，点击 **Run workflow**。工作流也会每周检查一次。
-2. 有新提交时，工作流把 q215613905 的 `main` 更新到独立同步分支，并创建面向本仓库 `main` 的 PR；没有更新时不会改动分支。
-3. 审查 PR 的文件差异，处理冲突并确认应用行为后再合并。工作流不会自动合并，也不会强推 `main`。
-
-GitHub 页面自带的 **Sync fork** 按钮只同步登记的 fork 父仓库，
-不能用来同步 q215613905；添加本地 Git remote 也不会改变按钮的目标。
-GitHub 对正常「Update branch」操作会合入父仓库提交，冲突时要求通过 PR
-解决，详见 [GitHub 官方说明](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork)。
-不要使用强推或重置分支来代替合并。
-
-自有功能建议通过功能分支和 PR 合入 `main`，让每次上游同步都能审查差异。
-PR 同步保留已有提交记录；如果人工解决冲突时误删了代码，仍需要从历史提交恢复。
-当前 `main` 尚无分支保护规则，不能防止有写权限的人手动强推或删除分支。
-更详细的历史与工作流说明见 [UPSTREAM.md](UPSTREAM.md)。
-打包仓库的同步入口见 [builder README](https://github.com/xdewx/tvbox-builder#同步与构建)。
+正常同步和合并保留提交历史；如果两边修改同一段代码，仍需人工解决冲突。
+旧仓库的 GitHub fork 父仓库是当前无法访问的 CatVod，不能用它的原生按钮同步 q215613905。
 
 ## 接口配置字段
 
@@ -52,7 +42,7 @@ PR 同步保留已有提交记录；如果人工解决冲突时误删了代码�
 | `parses[].type` | 常见值：`0` 网页嗅探，`1` JSON 解析；其他类型以当前版本实现为准 |
 | `lives` 参数 | `ua` 自定义 User-Agent，`epg` 节目单地址，`logo` 台标地址 |
 
-以下是原有接口配置示例，展示字段结构：
+以下是字段结构示例：
 
 ```json
 {

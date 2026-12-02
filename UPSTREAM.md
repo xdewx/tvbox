@@ -1,13 +1,12 @@
 # 上游同步
 
-本仓库最初 fork 自 `CatVodTVOfficial/TVBoxOSC`。2026-12-02，`main` 从
-`e8c12d2` 快进到 `q215613905/TVBoxOS` 的 `89ec1b7`。原版提交保存在
-`original-20220718-e8c12d2` 标签中。
+本仓库 fork 自 `q215613905/TVBoxOS`。`main` 跟踪它的 `main`，`custom`
+承载自己的代码；构建仓库只读取 `custom`。
 
-GitHub 仍将当前无法访问的 CatVod 仓库标为 fork 父仓库，因此 **Sync fork** 按钮
-不会跟踪 `q215613905/TVBoxOS`。`Propose TVBoxOS upstream updates` 工作流每周
-检查该源码仓库，也支持手动运行。发现新提交时，它更新同步分支并创建待审 PR。
-审查并合入 PR 才会同步；工作流不会强推或自动合并 `main`。
+在 GitHub 的 `main` 页面使用 **Sync fork → Update branch** 后，从 `main`
+向 `custom` 创建待审 PR。合并前检查构建、定制逻辑和冲突解决结果。
+不要使用 **Discard commits**、重置或强推来同步。
 
-仓库设置须允许 GitHub Actions 写入及创建 PR。若上游更新与自定义改动冲突，需在 PR
-中解决冲突后再合并。
+原 `xdewx/tvbox` 仓库已改名为 `xdewx/tvbox-legacy`，完整历史和
+`original-20220718-e8c12d2` 标签保留在那里。旧仓库的 GitHub fork
+父仓库是 CatVod；它的原生 Sync fork 按钮不跟踪 q215613905。
