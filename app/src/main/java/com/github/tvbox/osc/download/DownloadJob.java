@@ -15,7 +15,7 @@ public final class DownloadJob {
     }
 
     public int getProgressPercent() {
-        if (totalBytes <= 0) return 0;
+        if (totalBytes <= 0) return -1;
         return (int) Math.min(100, bytesDownloaded * 100 / totalBytes);
     }
 

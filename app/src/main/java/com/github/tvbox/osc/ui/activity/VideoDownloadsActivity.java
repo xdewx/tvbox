@@ -69,7 +69,10 @@ public final class VideoDownloadsActivity extends BaseActivity {
     private String status(DownloadJob job) {
         switch (job.status) {
             case QUEUED: return "排队中";
-            case DOWNLOADING: return job.getProgressPercent() + "% · 已接收 " + job.bytesDownloaded / 1024 / 1024 + " MB";
+            case DOWNLOADING:
+                int progressPercent = job.getProgressPercent();
+                String received = "已接收 " + job.bytesDownloaded / 1024 / 1024 + " MB";
+                return progressPercent < 0 ? "下载中 · " + received : progressPercent + "% · " + received;
             case PAUSED: return "已暂停 · " + job.bytesDownloaded / 1024 / 1024 + " MB";
             case COMPLETED: return "已完成 · 保存供离线播放";
             case CANCELLED: return "已取消";

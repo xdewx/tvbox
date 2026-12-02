@@ -9,6 +9,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class DownloadJobTest {
+    @Test public void unknownTotalIsReportedAsIndeterminateInsteadOfZeroPercent() {
+        DownloadJob job = new DownloadJob(new DownloadRequest("source", "media", "title", "https://example.test/video.m3u8", Collections.<String, String>emptyMap()));
+        job.bytesDownloaded = 5 * 1024 * 1024;
+
+        assertEquals(-1, job.getProgressPercent());
+    }
+
     @Test public void allowsPauseAndResumeButKeepsCompletedTerminal() {
         DownloadJob job = new DownloadJob(new DownloadRequest("source", "media", "title", "https://example.test/video.mp4", Collections.<String, String>emptyMap()));
         assertTrue(job.canTransitionTo(DownloadStatus.DOWNLOADING));
