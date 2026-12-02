@@ -1,0 +1,47 @@
+name: Propose TVBoxOS upstream updates
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  propose:
+    if: github.repository == 'xdewx/tvbox'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch source and update the proposal branch
+        id: fetch
+        run: |
+          git fetch --no-tags https://github.com/q215613905/TVBoxOS.git \
+            main:refs/remotes/source/main
+          if git merge-base --is-ancestor refs/remotes/source/main HEAD; then
+            echo 'pending=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git push origin \
+            refs/remotes/source/main:refs/heads/leoking/main/chore/261202-sync-upstream
+          echo 'pending=true' >> "$GITHUB_OUTPUT"
+
+      - name: Open a reviewable sync PR
+        if: steps.fetch.outputs.pending == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main \
+            --head leoking/main/chore/261202-sync-upstream --state open \
+            --json number --jq 'length')
+          if [ "$count" = '0' ]; then
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main \
+              --head leoking/main/chore/261202-sync-upstream \
+              --title 'chore: sync q215613905 TVBoxOS' \
+              --body 'Review and test the upstream changes before merging. This workflow never merges or force-pushes the application branch.'
+          fi
