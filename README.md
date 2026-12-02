@@ -45,6 +45,10 @@
 | `parses[].type` | 常见值：`0` 网页嗅探，`1` JSON 解析；其他类型以当前版本实现为准 |
 | `lives` 参数 | `ua` 自定义 User-Agent，`epg` 节目单地址，`logo` 台标地址 |
 
+## Flutter 多端首版
+
+独立 Flutter 工程位于 [`flutter/`](flutter/)，Android、Linux 与 iOS 工程和构建/验证矩阵见 [`flutter/README.md`](flutter/README.md)。Flutter 首版支持 HTTPS TVBox `type=1` JSON API 和专用 51cg v4 适配器；其他 JS Spider、XML、JAR、Python 与 P2P 尚未接入。
+
 以下是字段结构示例：
 
 ```json
