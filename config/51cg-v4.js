@@ -6,7 +6,8 @@ function safePath(path) {
   if (path === '/') return path;
   if (typeof path !== 'string' || path.length > 800) return '';
   if (/^\/\?s=[A-Za-z0-9._~%-]{1,750}$/.test(path)) return path;
-  if (!/^\/(?:archives\/[A-Za-z0-9_-]+\/?|category\/[A-Za-z0-9_-]+\/?|category\/[A-Za-z0-9_-]+\/page\/[1-9][0-9]*\/?|page\/[1-9][0-9]*\/?)$/.test(path)) return '';
+  if (/^\/search\/(?!\.{1,2}\/)(?:[A-Za-z0-9._~-]|%[0-9a-f]{2})+\/$/i.test(path)) return path;
+  if (!/^\/(?:archives\/[A-Za-z0-9_-]+\/?|category\/[A-Za-z0-9_-]+(?:\/[1-9][0-9]*)?\/?)$/.test(path)) return '';
   return path;
 }
 
@@ -48,31 +49,57 @@ function cards(html) {
   return results;
 }
 
-function listResult(html, page) {
+function sitePath(href) {
+  return href.startsWith(HOST + '/') ? href.slice(HOST.length) : href;
+}
+
+function categoryId(href) {
+  const path = sitePath(href);
+  return /^\/category\/[A-Za-z0-9_-]+\/?$/.test(path) ? path.replace(/\/?$/, '/') : '';
+}
+
+function listResult(html, page, pagePrefix) {
   const list = cards(html);
-  return JSON.stringify({ page: Number(page) || 1, pagecount: list.length === MAX_ITEMS ? 999 : (Number(page) || 1), limit: MAX_ITEMS, total: list.length, list });
+  let pagecount = page;
+  const pager = html.match(/<ul\b[^>]*class=["'][^"']*\bpage-navigator\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i);
+  if (pager && pagePrefix) {
+    for (const tag of pager[1].match(/<a\b[^>]*>/gi) || []) {
+      const href = sitePath(attr(tag, 'href'));
+      if (!href.startsWith(pagePrefix)) continue;
+      const number = href.slice(pagePrefix.length).match(/^([1-9]\d{0,5})\/?$/);
+      if (number) pagecount = Math.max(pagecount, Number(number[1]));
+    }
+  }
+  return JSON.stringify({ page, pagecount, limit: MAX_ITEMS, total: list.length, list });
 }
 
 function home() {
   const html = request('/');
   const classes = [];
-  const seen = {};
-  const matches = html.match(/<a\b[^>]*href=["'](\/category\/[A-Za-z0-9_-]+\/?)["'][^>]*>([\s\S]*?)<\/a>/gi) || [];
-  matches.forEach(tag => {
-    const id = safePath(attr(tag, 'href'));
-    const name = decode(tag.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
-    if (id && name && !seen[id] && classes.length < 30) { seen[id] = true; classes.push({ type_id: id, type_name: name }); }
-  });
+  const seen = new Set();
+  const navs = html.match(/<nav\b[^>]*>[\s\S]*?<\/nav>/gi) || [];
+  // The desktop menu carries the original labels. Mobile shortcuts also contain subtitles.
+  const desktop = navs.find(nav => attr(nav.slice(0, nav.indexOf('>') + 1), 'class').split(/\s+/).includes('navbar'));
+  const links = /(<a\b[^>]*>)([\s\S]*?)<\/a>/gi;
+  let link;
+  const navigation = desktop || navs.join('');
+  while ((link = links.exec(navigation))) {
+    const id = categoryId(attr(link[1], 'href'));
+    const name = decode(link[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    classes.push({ type_id: id, type_name: name });
+  }
   return JSON.stringify({ class: classes, list: cards(html) });
 }
 
-function homeVod() { return listResult(request('/'), 1); }
+function homeVod() { return listResult(request('/'), 1, '/page/'); }
 
 function category(tid, pg) {
-  const categoryPath = safePath(String(tid || ''));
-  const page = Math.max(1, Math.min(999, parseInt(pg, 10) || 1));
-  if (!categoryPath || !categoryPath.startsWith('/category/')) return JSON.stringify({ page, pagecount: 1, limit: MAX_ITEMS, total: 0, list: [] });
-  return listResult(request(page === 1 ? categoryPath : categoryPath.replace(/\/$/, '') + '/page/' + page + '/'), page);
+  const path = categoryId(String(tid || ''));
+  const page = /^[1-9]\d{0,5}$/.test(String(pg)) ? Number(pg) : 1;
+  if (!path) return listResult('', page);
+  return listResult(request(page === 1 ? path : path + page + '/'), page, path);
 }
 
 function detail(id) {
@@ -92,10 +119,12 @@ function detail(id) {
 }
 
 function search(keyword) {
-  const query = String(keyword || '').trim().slice(0, 80);
-  if (!query) return JSON.stringify({ page: 1, pagecount: 1, limit: MAX_ITEMS, total: 0, list: [] });
+  const query = Array.from(String(keyword || '').trim()).slice(0, 80).join('');
+  if (!query) return listResult('', 1);
   const encoded = encodeURIComponent(query).replace(/[!'()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
-  return listResult(request('/?s=' + encoded), 1);
+  // Keep dots and slashes that would change a path segment in the query form.
+  const path = /^\.{1,2}$/.test(query) || /[\/\\]/.test(query) ? '/?s=' + encoded : '/search/' + encoded + '/';
+  return listResult(request(path), 1);
 }
 
 function play(flag, id) {

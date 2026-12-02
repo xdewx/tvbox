@@ -4,7 +4,7 @@
       "key": "51cg",
       "name": "51cg（用户自选）",
       "type": 3,
-      "api": "https://lgs-rustfs.self-hosted.top/tvbox/sources/51cg-v3.js",
+      "api": "https://lgs-rustfs.self-hosted.top/tvbox/sources/51cg-v4.js",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 0
