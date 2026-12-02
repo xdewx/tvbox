@@ -1,7 +1,7 @@
 # TVBox（xdewx 定制版）
 
 本仓库 fork 自 [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS)。
-`main` 跟踪上游源码，`custom` 保存自己的改动。
+`custom` 是默认分支，保存自己的改动；`main` 只跟踪上游源码。
 [xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) 从 `custom` 的指定提交构建 APK。
 
 ## 仓库与分支
@@ -9,8 +9,8 @@
 | 位置 | 用途 | 更新方式 |
 | --- | --- | --- |
 | [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS) | 源码上游；它 fork 自 [llazyl/TVBox](https://github.com/llazyl/TVBox) | 上游维护 |
-| [`xdewx/tvbox:main`](https://github.com/xdewx/tvbox/tree/main) | 保持与 q215613905 同步，不放定制提交 | GitHub **Sync fork → Update branch** |
-| [`xdewx/tvbox:custom`](https://github.com/xdewx/tvbox/tree/custom) | 自用 App 源码 | 功能 PR；审查后合入 `main` 的更新 |
+| [`xdewx/tvbox:main`](https://github.com/xdewx/tvbox/tree/main) | 上游跟踪分支，不放定制提交 | 切换到此分支后使用 **Sync fork → Update branch** |
+| [`xdewx/tvbox:custom`](https://github.com/xdewx/tvbox/tree/custom) | 默认分支；自用 App 源码 | 功能 PR；审查后合入 `main` 的更新 |
 | [xdewx/tvbox-builder](https://github.com/xdewx/tvbox-builder) | 构建及发布流程 | 独立维护；构建 `custom` |
 | [xdewx/tvbox-legacy](https://github.com/xdewx/tvbox-legacy) | 原 CatVod fork 的完整历史 | 保留，不再作为构建来源 |
 
@@ -21,7 +21,9 @@
 
 ## 同步上游
 
-1. 在本仓库 `main` 页面点击 **Sync fork → Update branch**，只更新 `main`。
+1. 先打开 [本仓库的 `main` 分支](https://github.com/xdewx/tvbox/tree/main)，
+   确认分支选择器显示 `main`，再点击 **Sync fork → Update branch**。
+   仓库首页默认显示 `custom`，不要在该页面直接同步。
    不使用 **Discard commits**；若 GitHub 提示无法正常同步，先检查上游与 `main` 的差异。
 2. 打开 [比较页面](https://github.com/xdewx/tvbox/compare/custom...main)，
    以 `custom` 为 base、`main` 为 compare 创建 PR。检查文件差异，解决冲突后合并。
