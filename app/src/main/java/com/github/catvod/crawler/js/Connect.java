@@ -29,7 +29,7 @@ public class Connect {
     static OkHttpClient client;
     
     public static Call to(String url, Req req) {
-        client = OkGoHelper.getDefaultClient();
+        client = OkGoHelper.getClientForUrl(url);
         return client.newCall(getRequest(url, req, Headers.of(req.getHeader())));
     }    
 
