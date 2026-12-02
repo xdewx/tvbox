@@ -257,6 +257,8 @@ public class VodController extends BaseController {
     TextView mScreenDisplay; //增加屏显开关
     LinearLayout tv_screen_display; //增加屏显布局
     TextView mCastBtn;
+    TextView mDownloadBtn;
+    TextView mDownloadsBtn;
     TextView net_play_speed;
     private boolean hasDanmu = false;
     private boolean showParse;
@@ -368,6 +370,8 @@ public class VodController extends BaseController {
         seekTime = findViewById(R.id.tv_seek_time);
         mScreenDisplay = findViewById(R.id.screen_display);
         mCastBtn = findViewById(R.id.play_cast);
+        mDownloadBtn = findViewById(R.id.play_download);
+        mDownloadsBtn = findViewById(R.id.play_downloads);
         updateDanmuBtn();
         updateDanmuSearchUiBtn();
         backBtn.setOnClickListener(new OnClickListener() {
@@ -965,6 +969,12 @@ public class VodController extends BaseController {
                 if (listener != null) listener.clickCast();
             }
         });
+        mDownloadBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View view) { if (listener != null) listener.downloadCurrent(); }
+        });
+        mDownloadsBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View view) { if (listener != null) listener.openDownloads(); }
+        });
         if (Build.VERSION.SDK_INT < 30) {
             mCastBtn.setVisibility(GONE);
         } else {
@@ -1298,6 +1308,10 @@ public class VodController extends BaseController {
         void onM3u8ProxyUrl(String proxyUrl, String sourceUrl);
 
         void clickCast();
+
+        void downloadCurrent();
+
+        void openDownloads();
 
         void setAllowSwitchPlayer(boolean isAllow);
     }

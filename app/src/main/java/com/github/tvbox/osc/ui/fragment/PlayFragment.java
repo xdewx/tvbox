@@ -53,6 +53,8 @@ import com.github.tvbox.osc.bean.Subtitle;
 import com.github.tvbox.osc.bean.VodInfo;
 import com.github.tvbox.osc.cache.CacheManager;
 import com.github.tvbox.osc.dlna.CastVideo;
+import com.github.tvbox.osc.download.DownloadRequest;
+import com.github.tvbox.osc.download.VideoDownloadService;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.player.ExoPlayer;
 import com.github.tvbox.osc.player.IjkMediaPlayer;
@@ -65,6 +67,7 @@ import com.github.tvbox.osc.player.danmu.DanmuLoadController;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
 import com.github.tvbox.osc.ui.activity.DetailActivity;
+import com.github.tvbox.osc.ui.activity.VideoDownloadsActivity;
 import com.github.tvbox.osc.ui.dialog.CastDeviceDialog;
 import com.github.tvbox.osc.ui.dialog.DanmuSettingDialog;
 import com.github.tvbox.osc.ui.dialog.EpisodeDialog;
@@ -461,6 +464,29 @@ public class PlayFragment extends BaseLazyFragment {
             @Override
             public void clickCast() {
                 showCastDialog();
+            }
+
+            @Override
+            public void downloadCurrent() {
+                String url = !TextUtils.isEmpty(m3u8SourceUrl) && isM3u8ProxyUrl(webPlayUrl) ? m3u8SourceUrl : webPlayUrl;
+                if (TextUtils.isEmpty(url)) {
+                    Toast.makeText(requireContext(), "当前播放地址尚未准备好", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (url.startsWith("http://127.0.0.1") || url.startsWith("file:")) {
+                    Toast.makeText(requireContext(), "当前播放地址不支持保存", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String sourceId = mVodInfo == null ? "" : mVodInfo.sourceKey;
+                String mediaId = mVodInfo == null ? "" : mVodInfo.id + ":" + mVodInfo.playFlag + ":" + mVodInfo.playIndex;
+                DownloadRequest request = new DownloadRequest(sourceId, mediaId, getCastTitle(), url, webHeaderMap);
+                VideoDownloadService.start(requireContext(), request);
+                Toast.makeText(requireContext(), "已加入下载队列", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void openDownloads() {
+                startActivity(new android.content.Intent(requireContext(), VideoDownloadsActivity.class));
             }
 
             @Override
