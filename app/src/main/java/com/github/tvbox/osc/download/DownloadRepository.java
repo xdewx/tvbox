@@ -14,27 +14,41 @@ import java.util.List;
 public final class DownloadRepository {
     private static final String PREFS = "video_downloads";
     private static final String JOBS = "jobs";
-    private final SharedPreferences preferences;
+    interface Metadata {
+        String read();
+        void write(String json, boolean durable);
+    }
+    private final Metadata metadata;
     private final Gson gson = new Gson();
     private final Type listType = new TypeToken<ArrayList<DownloadJob>>() {}.getType();
     private final File root;
-    private static boolean processInitialized;
+    private static DownloadRepository instance;
 
-    public DownloadRepository(Context context) {
-        Context app = context.getApplicationContext();
-        preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        root = new File(app.getFilesDir(), "offline_media");
-        if (!root.exists()) root.mkdirs();
-        synchronized (DownloadRepository.class) {
-            if (!processInitialized) {
-                normalizeInterruptedJobs();
-                processInitialized = true;
-            }
+    public static synchronized DownloadRepository get(Context context) {
+        if (instance == null) {
+            Context app = context.getApplicationContext();
+            SharedPreferences prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            instance = new DownloadRepository(new Metadata() {
+                public String read() { return prefs.getString(JOBS, "[]"); }
+                public void write(String json, boolean durable) {
+                    SharedPreferences.Editor edit = prefs.edit().putString(JOBS, json);
+                    if (durable) {
+                        if (!edit.commit()) throw new IllegalStateException("无法保存续传验证信息");
+                    } else edit.apply();
+                }
+            }, new File(app.getFilesDir(), "offline_media"));
         }
+        return instance;
+    }
+
+    DownloadRepository(Metadata metadata, File root) {
+        this.metadata = metadata;
+        this.root = root;
+        restoreJobs();
     }
 
     public synchronized List<DownloadJob> list() {
-        String json = preferences.getString(JOBS, "[]");
+        String json = metadata.read();
         List<DownloadJob> jobs = gson.fromJson(json, listType);
         return jobs == null ? new ArrayList<DownloadJob>() : jobs;
     }
@@ -44,7 +58,9 @@ public final class DownloadRepository {
         return null;
     }
 
-    public synchronized void save(DownloadJob updated) {
+    public void save(DownloadJob updated) { save(updated, false); }
+
+    synchronized void save(DownloadJob updated, boolean durable) {
         List<DownloadJob> jobs = list();
         boolean found = false;
         for (int i = 0; i < jobs.size(); i++) {
@@ -55,20 +71,31 @@ public final class DownloadRepository {
             }
         }
         if (!found) jobs.add(updated);
-        preferences.edit().putString(JOBS, gson.toJson(jobs, listType)).apply();
+        metadata.write(gson.toJson(jobs, listType), durable);
     }
 
-    private synchronized void normalizeInterruptedJobs() {
+    private synchronized void restoreJobs() {
         List<DownloadJob> jobs = list();
         boolean changed = false;
         for (DownloadJob job : jobs) {
-            if (job.status == DownloadStatus.DOWNLOADING) {
+            if (job.fileStateVersion < DownloadJob.CURRENT_FILE_STATE_VERSION) {
+                if (job.request.headerOrigin == null) {
+                    // Legacy validators could describe a different representation than the on-disk prefix.
+                    job.validator = null;
+                    if (job.status == DownloadStatus.COMPLETED && LegacyDownloadFiles.isDamaged(job, root)) {
+                        job.status = DownloadStatus.NEEDS_REDOWNLOAD;
+                    }
+                }
+                job.fileStateVersion = DownloadJob.CURRENT_FILE_STATE_VERSION;
+                changed = true;
+            }
+            if (job.status == DownloadStatus.DOWNLOADING || job.status == DownloadStatus.QUEUED) {
                 job.status = DownloadStatus.PAUSED;
                 job.error = "应用关闭后下载中断，可继续下载";
                 changed = true;
             }
         }
-        if (changed) preferences.edit().putString(JOBS, gson.toJson(jobs, listType)).apply();
+        if (changed) metadata.write(gson.toJson(jobs, listType), false);
     }
 
     public File getJobDirectory(String id) {

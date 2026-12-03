@@ -20,6 +20,7 @@ import com.github.tvbox.osc.download.VideoDownloadService;
 
 public final class VideoDownloadsActivity extends BaseActivity {
     private LinearLayout list;
+    private final java.util.Map<String, TextView> details = new java.util.HashMap<>();
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { render(); }
     };
@@ -41,25 +42,40 @@ public final class VideoDownloadsActivity extends BaseActivity {
 
     private void render() {
         if (list == null) return;
+        java.util.List<DownloadJob> jobs = DownloadRepository.get(this).list();
+        // Progress updates must preserve the focused TV remote button.
+        if (!jobs.isEmpty() && details.size() == jobs.size()) {
+            boolean sameActions = true;
+            for (DownloadJob job : jobs) {
+                TextView detail = details.get(job.request.id);
+                if (detail == null || detail.getTag() != job.status) { sameActions = false; break; }
+                detail.setText(status(job));
+            }
+            if (sameActions) return;
+        }
+        details.clear();
         list.removeAllViews();
-        DownloadRepository repository = new DownloadRepository(this);
-        if (repository.list().isEmpty()) {
+        if (jobs.isEmpty()) {
             TextView empty = new TextView(this); empty.setText("暂无下载内容"); empty.setTextColor(Color.WHITE); empty.setTextSize(22);
             empty.setGravity(Gravity.CENTER); list.addView(empty); return;
         }
-        for (final DownloadJob job : repository.list()) {
+        for (final DownloadJob job : jobs) {
             LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.VERTICAL); row.setPadding(24, 16, 24, 16);
             TextView title = new TextView(this); title.setText(job.request.title); title.setTextColor(Color.WHITE); title.setTextSize(20);
             row.addView(title);
             TextView detail = new TextView(this); detail.setText(status(job)); detail.setTextColor(0xffcccccc); detail.setTextSize(16); row.addView(detail);
+            detail.setTag(job.status);
+            details.put(job.request.id, detail);
             LinearLayout actions = new LinearLayout(this); actions.setOrientation(LinearLayout.HORIZONTAL);
             if (job.status == DownloadStatus.COMPLETED) {
                 addButton(actions, "播放", new Runnable() { @Override public void run() { open(job); } });
-            } else if (job.status == DownloadStatus.DOWNLOADING) {
+            } else if (job.status == DownloadStatus.NEEDS_REDOWNLOAD) {
+                addButton(actions, "重新下载", () -> VideoDownloadService.command(this, VideoDownloadService.ACTION_RESUME, job.request.id));
+            } else if (job.status == DownloadStatus.DOWNLOADING || job.status == DownloadStatus.QUEUED) {
                 addButton(actions, "暂停", new Runnable() { @Override public void run() { VideoDownloadService.command(VideoDownloadsActivity.this, VideoDownloadService.ACTION_PAUSE, job.request.id); } });
                 addButton(actions, "取消", new Runnable() { @Override public void run() { VideoDownloadService.command(VideoDownloadsActivity.this, VideoDownloadService.ACTION_CANCEL, job.request.id); } });
-            } else if (job.status == DownloadStatus.QUEUED || job.status == DownloadStatus.PAUSED || job.status == DownloadStatus.FAILED) {
-                addButton(actions, job.status == DownloadStatus.QUEUED ? "开始" : "重试", new Runnable() { @Override public void run() { VideoDownloadService.command(VideoDownloadsActivity.this, VideoDownloadService.ACTION_RESUME, job.request.id); } });
+            } else if (job.status == DownloadStatus.PAUSED || job.status == DownloadStatus.FAILED) {
+                addButton(actions, job.status == DownloadStatus.PAUSED ? "继续" : "重试", new Runnable() { @Override public void run() { VideoDownloadService.command(VideoDownloadsActivity.this, VideoDownloadService.ACTION_RESUME, job.request.id); } });
                 addButton(actions, "取消", new Runnable() { @Override public void run() { VideoDownloadService.command(VideoDownloadsActivity.this, VideoDownloadService.ACTION_CANCEL, job.request.id); } });
             }
             row.addView(actions); list.addView(row);
@@ -71,9 +87,10 @@ public final class VideoDownloadsActivity extends BaseActivity {
             case QUEUED: return "排队中";
             case DOWNLOADING:
                 int progressPercent = job.getProgressPercent();
-                String received = "已接收 " + job.bytesDownloaded / 1024 / 1024 + " MB";
+                String received = "已接收 " + android.text.format.Formatter.formatShortFileSize(this, job.bytesDownloaded);
                 return progressPercent < 0 ? "下载中 · " + received : progressPercent + "% · " + received;
-            case PAUSED: return "已暂停 · " + job.bytesDownloaded / 1024 / 1024 + " MB";
+            case PAUSED: return "已暂停 · " + android.text.format.Formatter.formatShortFileSize(this, job.bytesDownloaded);
+            case NEEDS_REDOWNLOAD: return "旧版离线文件损坏，可重新下载";
             case COMPLETED: return "已完成 · 保存供离线播放";
             case CANCELLED: return "已取消";
             case FAILED: return "失败：" + (job.error == null ? "下载失败" : job.error);

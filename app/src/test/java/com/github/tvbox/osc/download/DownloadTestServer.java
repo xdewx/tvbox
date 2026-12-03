@@ -57,12 +57,20 @@ final class DownloadTestServer implements Closeable {
             OutputStream output = client.getOutputStream();
             StringBuilder status = new StringBuilder("HTTP/1.1 ").append(result.status).append(result.status == 200 ? " OK\r\n" : " Response\r\n");
             for (Map.Entry<String, String> header : result.headers.entrySet()) status.append(header.getKey()).append(": ").append(header.getValue()).append("\r\n");
-            status.append("Content-Length: ").append(result.body.length).append("\r\nConnection: close\r\n\r\n");
+            boolean chunked = "chunked".equals(result.headers.get("Transfer-Encoding"));
+            if (!chunked) status.append("Content-Length: ").append(result.body.length).append("\r\n");
+            status.append("Connection: close\r\n\r\n");
             output.write(status.toString().getBytes(StandardCharsets.US_ASCII));
+            if (chunked) output.write((Integer.toHexString(result.body.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
             output.write(result.body);
+            if (chunked) output.write("\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
             output.flush();
         } catch (Exception ignored) { }
         finally { try { client.close(); } catch (Exception ignored) { } }
+    }
+
+    DownloadRequest request(String path) {
+        return new DownloadRequest("fixture", "clip", "Test clip", "http://127.0.0.1:" + port() + path, null);
     }
 
     int port() { return socket.getLocalPort(); }

@@ -1,6 +1,9 @@
 package com.github.tvbox.osc.download;
 
 public final class DownloadJob {
+    // Absent (zero) in the original SharedPreferences JSON.
+    static final int CURRENT_FILE_STATE_VERSION = 1;
+    int fileStateVersion;
     public final DownloadRequest request;
     public DownloadStatus status;
     public long bytesDownloaded;
@@ -10,6 +13,7 @@ public final class DownloadJob {
     public String validator;
 
     public DownloadJob(DownloadRequest request) {
+        this.fileStateVersion = CURRENT_FILE_STATE_VERSION;
         this.request = request;
         this.status = DownloadStatus.QUEUED;
     }
@@ -25,6 +29,7 @@ public final class DownloadJob {
             case QUEUED: return next == DownloadStatus.DOWNLOADING || next == DownloadStatus.PAUSED || next == DownloadStatus.CANCELLED || next == DownloadStatus.FAILED;
             case DOWNLOADING: return next == DownloadStatus.PAUSED || next == DownloadStatus.COMPLETED || next == DownloadStatus.FAILED || next == DownloadStatus.CANCELLED;
             case PAUSED: return next == DownloadStatus.QUEUED || next == DownloadStatus.DOWNLOADING || next == DownloadStatus.CANCELLED || next == DownloadStatus.FAILED;
+            case NEEDS_REDOWNLOAD:
             case FAILED: return next == DownloadStatus.QUEUED || next == DownloadStatus.CANCELLED;
             default: return false;
         }

@@ -1,6 +1,9 @@
 package com.github.tvbox.osc.download;
 
 import org.junit.Test;
+import org.junit.Rule;
+import org.junit.rules.TemporaryFolder;
+import java.io.File;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -41,5 +44,45 @@ public class DownloadHttpTest {
             assertNull(authorization.get());
             assertEquals("TVBox-test", userAgent.get());
         } finally { source.close(); destination.close(); }
+    }
+    @Rule public TemporaryFolder folder = new TemporaryFolder();
+
+    @Test public void firstMediaRequestUsesCapturedHeadersOnlyAtTheirRecordedOrigin() throws Exception {
+        AtomicReference<Map<String, String>> received = new AtomicReference<>();
+        byte[] clip = FixtureProgress.media("red.mp4");
+        try (DownloadTestServer server = new DownloadTestServer((path, headers) -> {
+            received.set(headers);
+            return DownloadTestServer.Result.body(clip);
+        })) {
+            String url = "http://localhost:" + server.port() + "/clip.mp4";
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Cookie", "fixture-media=blue");
+            headers.put("Referer", "https://fixture.invalid/player");
+            headers.put("User-Agent", "FixturePlayer");
+            DownloadRequest media = DownloadRequest.fromPlayback("", "", "clip", url, headers, url);
+            headers.put("Cookie", "fixture-page=red");
+            DownloadRequest forwarded = DownloadRequest.fromPlayback("", "", "clip", url, headers, "https://fixture.invalid/parse");
+            File target = folder.newFile();
+            MediaDownloader.download(new OkHttpClient(), media.newJobRequest(), target, null, new FixtureProgress());
+            assertEquals("fixture-media=blue", received.get().get("cookie"));
+            assertEquals("https://fixture.invalid/player", received.get().get("referer"));
+            com.google.gson.Gson gson = new com.google.gson.Gson();
+            com.google.gson.JsonObject legacy = gson.toJsonTree(media).getAsJsonObject();
+            legacy.remove("headerOrigin");
+            for (DownloadRequest request : new DownloadRequest[]{forwarded, gson.fromJson(legacy, DownloadRequest.class)}) {
+                MediaDownloader.download(new OkHttpClient(), request, target, null, new FixtureProgress());
+                assertNull(received.get().get("range"));
+                assertNull(received.get().get("cookie"));
+                assertNull(received.get().get("referer"));
+                assertEquals("FixturePlayer", received.get().get("user-agent"));
+            }
+        }
+    }
+
+    @Test public void playbackEntryDeclinesUnsupportedAddressesBeforeStartingService() {
+        for (String url : new String[]{null, "data:application/dash+xml;base64,ZmFrZQ==", "file:///sample.mp4",
+                "rtsp://fixture.invalid/clip", "http://127.0.0.1/proxy", "https://fixture.invalid/clip.mpd"}) {
+            assertNull(DownloadRequest.fromPlayback("", "", "clip", url, null, url));
+        }
     }
 }

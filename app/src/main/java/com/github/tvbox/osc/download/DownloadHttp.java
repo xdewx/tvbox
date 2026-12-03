@@ -30,13 +30,15 @@ final class DownloadHttp {
     static Response execute(OkHttpClient client, String url, String trustedUrl,
                             Map<String, String> playbackHeaders, Map<String, String> requestHeaders,
                             CallObserver observer) throws IOException {
-        HttpUrl trusted = HttpUrl.parse(trustedUrl);
+        HttpUrl trusted = trustedUrl == null ? null : HttpUrl.parse(trustedUrl);
         HttpUrl current = HttpUrl.parse(url);
-        if (trusted == null || current == null) throw new IOException("下载地址无效");
+        if (current == null) throw new IOException("下载地址无效");
         OkHttpClient noRedirect = client.newBuilder().followRedirects(false).followSslRedirects(false).build();
         for (int redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
             Request.Builder builder = new Request.Builder().url(current).get();
             applyHeaders(builder, playbackHeaders, trusted, current);
+            // A playback engine can request just a probe or an encoded response.
+            builder.removeHeader("Range").removeHeader("If-Range").header("Accept-Encoding", "identity");
             applyHeaders(builder, requestHeaders, trusted, current);
             Call call = noRedirect.newCall(builder.build());
             if (observer != null) observer.onCall(call);
@@ -58,7 +60,7 @@ final class DownloadHttp {
 
     private static void applyHeaders(Request.Builder builder, Map<String, String> headers, HttpUrl trusted, HttpUrl target) {
         if (headers == null) return;
-        boolean sameOrigin = sameOrigin(trusted, target);
+        boolean sameOrigin = trusted != null && sameOrigin(trusted, target);
         for (Map.Entry<String, String> header : headers.entrySet()) {
             String name = header.getKey();
             if (name == null || header.getValue() == null) continue;
