@@ -16,8 +16,11 @@ function card(id, title = '公开测试条目') {
 const pages = {
   '/': '<a href="/category/demo/">示例分类</a>' + card('all-1') + '<a href="/page/2/">下一页</a>',
   '/page/2/': card('all-2'),
-  '/category/demo/': card('demo-1') + '<a href="/category/demo/page/2/">下一页</a>',
-  '/category/demo/page/2/': card('demo-2'),
+  '/category/demo/': card('demo-1') + '<a href="https://51cg1.com/category/demo/2/">下一页</a>',
+  '/category/demo/2/': Array.from({ length: 40 }, (_, i) => card('demo-' + (i + 2))).join('')
+    + '<a href="/category/other/3/">其他分类</a>'
+    + '<a href="https://other.example.test/category/demo/3/">其他站点</a>'
+    + '<a href="/category/demo/page/3/">旧路径</a>',
 };
 const detailHtml = '<div class="dplayer" data-config=\'{"video":{"url":"https://media.example.test/demo/index.m3u8"}}\'></div>';
 const searchPages = {
@@ -50,7 +53,7 @@ function verifyPagination(label, firstPath, secondPath, idPrefix) {
   assert.deepStrictEqual(calls, [firstPath, secondPath].map(path => 'https://51cg1.com' + path));
 }
 verifyPagination('全站', '/', '/page/2/', 'all');
-verifyPagination('示例分类', '/category/demo/', '/category/demo/page/2/', 'demo');
+verifyPagination('示例分类', '/category/demo/', '/category/demo/2/', 'demo');
 assert.strictEqual(site.searchable, 1);
 assert.strictEqual(site.quickSearch, 1);
 for (const quick of [false, true]) {

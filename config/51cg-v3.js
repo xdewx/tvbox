@@ -6,7 +6,7 @@ function safePath(path) {
   if (path === '/') return path;
   if (typeof path !== 'string' || path.length > 800) return '';
   if (/^\/\?s=[A-Za-z0-9._~%-]{1,750}$/.test(path)) return path;
-  if (!/^\/(?:archives\/[A-Za-z0-9_-]+\/?|category\/[A-Za-z0-9_-]+\/?|category\/[A-Za-z0-9_-]+\/page\/[1-9][0-9]*\/?|page\/[1-9][0-9]*\/?)$/.test(path)) return '';
+  if (!/^\/(?:archives\/[A-Za-z0-9_-]+|category\/[A-Za-z0-9_-]+(?:\/[1-9][0-9]*)?|page\/[1-9][0-9]*)\/?$/.test(path)) return '';
   return path;
 }
 
@@ -60,8 +60,8 @@ function hasPageLink(html, path) {
 
 function listResult(html, page, nextPath) {
   const list = cards(html);
-  let pagecount = list.length === MAX_ITEMS ? 999 : page;
-  if (nextPath && list.length && pagecount < 999 && hasPageLink(html, nextPath)) pagecount = page + 1;
+  let pagecount = !nextPath && list.length === MAX_ITEMS ? 999 : page;
+  if (nextPath && list.length && page < 999 && hasPageLink(html, nextPath)) pagecount = page + 1;
   return JSON.stringify({ page, pagecount, limit: MAX_ITEMS, total: list.length, list });
 }
 
@@ -84,8 +84,8 @@ function homeVod() { return listResult(request('/'), 1); }
 function category(tid, pg) {
   const categoryPath = safePath(String(tid || ''));
   const page = Math.max(1, Math.min(999, parseInt(pg, 10) || 1));
-  if (categoryPath !== '/' && !categoryPath.startsWith('/category/')) return JSON.stringify({ page, pagecount: 1, limit: MAX_ITEMS, total: 0, list: [] });
-  const pagePrefix = categoryPath.replace(/\/$/, '') + '/page/';
+  if (categoryPath !== '/' && !/^\/category\/[A-Za-z0-9_-]+\/?$/.test(categoryPath)) return JSON.stringify({ page, pagecount: 1, limit: MAX_ITEMS, total: 0, list: [] });
+  const pagePrefix = categoryPath === '/' ? '/page/' : categoryPath.replace(/\/?$/, '/');
   const path = page === 1 ? categoryPath : pagePrefix + page + '/';
   return listResult(request(path), page, pagePrefix + (page + 1) + '/');
 }
