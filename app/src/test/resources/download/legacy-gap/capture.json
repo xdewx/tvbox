@@ -1,0 +1,35 @@
+{
+  "record": {
+    "request": {
+      "id": "991ffea1-ea29-4b64-b3cb-92019b38d3e3",
+      "sourceId": "fixture",
+      "mediaId": "legacy-gap",
+      "title": "Legacy gap",
+      "url": "https://fixture.invalid/sample.m3u8",
+      "headers": {}
+    },
+    "status": "COMPLETED",
+    "bytesDownloaded": 15604,
+    "totalBytes": 0,
+    "localResource": "/fixture/offline_media/991ffea1-ea29-4b64-b3cb-92019b38d3e3/index.m3u8"
+  },
+  "index": "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.000000,\nsegment-00000.ts\n#EXTINF:1.000000,\n#EXT-X-GAP\nsegment-00001.ts\n#EXTINF:1.000000,\nsegment-00002.ts\n#EXT-X-ENDLIST\n\n",
+  "frameSha256": [
+    "92b261632b3e24d9312c10b2d92acfdaa967c9a74ddca66a19b3a453935ea272",
+    "ced69b36aec3b23086266d6d475f680cc8b707f2527c81f8d6f3961a6314d5a2",
+    "f260a4c37e078776159bbddd6186971855326d6dccf5dafe237e5376fa79e3fc",
+    "16a75fb88b1ec89f8f8f0d6e2bc156f265ef457ca65fcf843c990cf6aa66fb15",
+    "d1606435ee59337d6cfb862ed2584cbdbbcb5436b0e00b0772a8c3b9e04e365a",
+    "761c78334bbca9913fdfe85adbf3be7babb9bfb631b4d72da758113d0a09b410",
+    "5cd39d9e1477d5d7f48c9b2235ce136526302418fb51f7375ff22b93824d3ba3",
+    "4241d3d9bd053f9a74b7f66449a34c115c712e970259a181e3dab6a42ba720f4",
+    "5dcdfd5369c9a735562ef299eca95881c66a09ab4cfbe3d73b642092a7d67913",
+    "f62ffc9b8b0f3bffbab017fe360c0f927a48b9b0ea9fb68a41bfd83da2d29b22",
+    "2456a4c940633dcbeed122cf5495c6a81ba500d32a51434bb93f16aa86c1809b",
+    "03914d54ed5bd9dc66b1be76f595e611838e69c670f6d4c054726e3a4547692d",
+    "b6f5cb3ac2465196cbcb989b55c3fc3737dba99db6428e11fd0ce983c842cf07",
+    "fa9792d90650def9e9fc3511aa15ff4c0bfc327b48457b0f90baf34ad52593cf",
+    "5abbff1c82da7076fdbc76fce593ea4c12d41b7ebf1487c576472da5aa2fbf0a",
+    "d90e80459ae1f650a8df8fe4b42cbd6920ebe880091defab80c2cd0acf3272ec"
+  ]
+}
