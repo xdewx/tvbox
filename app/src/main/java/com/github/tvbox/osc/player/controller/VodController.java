@@ -257,6 +257,8 @@ public class VodController extends BaseController {
     TextView mScreenDisplay; //增加屏显开关
     LinearLayout tv_screen_display; //增加屏显布局
     TextView mCastBtn;
+    TextView mDownloadBtn;
+    TextView mDownloadsBtn;
     TextView net_play_speed;
     private boolean hasDanmu = false;
     private boolean showParse;
@@ -368,6 +370,8 @@ public class VodController extends BaseController {
         seekTime = findViewById(R.id.tv_seek_time);
         mScreenDisplay = findViewById(R.id.screen_display);
         mCastBtn = findViewById(R.id.play_cast);
+        mDownloadBtn = findViewById(R.id.play_download);
+        mDownloadsBtn = findViewById(R.id.play_downloads);
         updateDanmuBtn();
         updateDanmuSearchUiBtn();
         backBtn.setOnClickListener(new OnClickListener() {
@@ -965,6 +969,12 @@ public class VodController extends BaseController {
                 if (listener != null) listener.clickCast();
             }
         });
+        mDownloadBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View view) { if (listener != null) listener.downloadCurrent(); }
+        });
+        mDownloadsBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View view) { if (listener != null) listener.openDownloads(); }
+        });
         if (Build.VERSION.SDK_INT < 30) {
             mCastBtn.setVisibility(GONE);
         } else {
@@ -1293,11 +1303,15 @@ public class VodController extends BaseController {
 
         void searchDanmuUi(boolean longClick);
 
-        void startPlayUrl(String url, HashMap<String, String> headers);
+        void startPlayUrl(String url, HashMap<String, String> headers, String headerUrl);
 
         void onM3u8ProxyUrl(String proxyUrl, String sourceUrl);
 
         void clickCast();
+
+        void downloadCurrent();
+
+        void openDownloads();
 
         void setAllowSwitchPlayer(boolean isAllow);
     }
@@ -1894,7 +1908,7 @@ public class VodController extends BaseController {
 
     public void playM3u8(final String url, final HashMap<String, String> headers) {
         if(url.contains("url=")){
-            listener.startPlayUrl(url, headers);
+            listener.startPlayUrl(url, headers, url);
             return;
         }
         OkGo.getInstance().cancelTag("m3u8-1");
@@ -1913,13 +1927,13 @@ public class VodController extends BaseController {
                     public void onSuccess(Response<String> response) {
                         String content = response.body();
                         if (!content.startsWith("#EXTM3U")) {
-                            listener.startPlayUrl(url, headers);
+                            listener.startPlayUrl(url, headers, url);
                             return;
                         }
                         String forwardUrl = extractForwardUrl(url, content);
                         if (forwardUrl.isEmpty()) {
                             LOG.i("echo-m3u81-to-play");
-                            processM3u8Content(url, content, headers);
+                            processM3u8Content(url, content, headers, url);
                         } else {
                             fetchAndProcessForwardUrl(forwardUrl, headers, okGoHeaders, url);
                         }
@@ -1934,7 +1948,7 @@ public class VodController extends BaseController {
                     public void onError(Response<String> response) {
                         super.onError(response);
                         LOG.e("echo-m3u8请求错误1: " + response.getException());
-                        listener.startPlayUrl(url, headers);
+                        listener.startPlayUrl(url, headers, url);
                     }
                 });
     }
@@ -1961,16 +1975,16 @@ public class VodController extends BaseController {
         return !line.startsWith("#") && (line.endsWith(".m3u8") || line.contains(".m3u8?"));
     }
 
-    private void processM3u8Content(String url, String content, HashMap<String, String> headers) {
+    private void processM3u8Content(String url, String content, HashMap<String, String> headers, String headerUrl) {
         String basePath = getBasePath(url);
         RemoteServer.m3u8Content = M3u8.purify(basePath, content);
         if (RemoteServer.m3u8Content == null || M3u8.currentAdCount==0) {
             LOG.i("echo-m3u8内容解析：未检测到广告");
-            listener.startPlayUrl(url, headers);
+            listener.startPlayUrl(url, headers, headerUrl);
         } else {
             String proxyUrl = ControlManager.get().getAddress(true) + "proxyM3u8";
             listener.onM3u8ProxyUrl(proxyUrl, url);
-            listener.startPlayUrl(proxyUrl, headers);
+            listener.startPlayUrl(proxyUrl, headers, headerUrl);
             Toast.makeText(getContext(), "已移除视频广告 "+M3u8.currentAdCount+" 条", Toast.LENGTH_SHORT).show();
         }
     }
@@ -1985,7 +1999,7 @@ public class VodController extends BaseController {
                     public void onSuccess(Response<String> response) {
                         String content = response.body();
                         LOG.i("echo-m3u82-to-play");
-                        processM3u8Content(forwardUrl, content, headers);
+                        processM3u8Content(forwardUrl, content, headers, fallbackUrl);
                     }
                     @Override
                     public String convertResponse(okhttp3.Response response) throws Throwable {
@@ -1995,7 +2009,7 @@ public class VodController extends BaseController {
                     public void onError(Response<String> response) {
                         super.onError(response);
                         LOG.e("echo-重定向 m3u8 请求错误: " + response.getException());
-                        listener.startPlayUrl(fallbackUrl, headers);
+                        listener.startPlayUrl(fallbackUrl, headers, fallbackUrl);
                     }
                 });
     }

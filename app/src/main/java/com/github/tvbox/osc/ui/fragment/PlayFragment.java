@@ -53,6 +53,8 @@ import com.github.tvbox.osc.bean.Subtitle;
 import com.github.tvbox.osc.bean.VodInfo;
 import com.github.tvbox.osc.cache.CacheManager;
 import com.github.tvbox.osc.dlna.CastVideo;
+import com.github.tvbox.osc.download.DownloadRequest;
+import com.github.tvbox.osc.download.VideoDownloadService;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.player.ExoPlayer;
 import com.github.tvbox.osc.player.IjkMediaPlayer;
@@ -65,6 +67,7 @@ import com.github.tvbox.osc.player.danmu.DanmuLoadController;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
 import com.github.tvbox.osc.ui.activity.DetailActivity;
+import com.github.tvbox.osc.ui.activity.VideoDownloadsActivity;
 import com.github.tvbox.osc.ui.dialog.CastDeviceDialog;
 import com.github.tvbox.osc.ui.dialog.DanmuSettingDialog;
 import com.github.tvbox.osc.ui.dialog.EpisodeDialog;
@@ -409,7 +412,7 @@ public class PlayFragment extends BaseLazyFragment {
                         stopParse();
                         initParseLoadFound();
                         if(mVideoView!=null) mVideoView.release();
-                        goPlayUrl(webPlayUrl,webHeaderMap);
+                        goPlayUrl(webPlayUrl, replayHeaders, replayHeaderUrl);
                     }else {
                         play(false);
                     }
@@ -447,9 +450,9 @@ public class PlayFragment extends BaseLazyFragment {
                 startDanmuIfReady();
             }
             @Override
-            public void startPlayUrl(String url, HashMap<String, String> headers) {
+            public void startPlayUrl(String url, HashMap<String, String> headers, String headerUrl) {
                 if (!TextUtils.isEmpty(m3u8SourceUrl) && !isM3u8ProxyUrl(url)) clearM3u8ProxyUrl();
-                goPlayUrl(url, headers);
+                goPlayUrl(url, headers, headerUrl);
             }
 
             @Override
@@ -461,6 +464,22 @@ public class PlayFragment extends BaseLazyFragment {
             @Override
             public void clickCast() {
                 showCastDialog();
+            }
+
+            @Override
+            public void downloadCurrent() {
+                if (downloadRequest == null) {
+                    String reason = TextUtils.isEmpty(webPlayUrl) ? "当前播放地址尚未准备好" : "当前播放地址不支持保存";
+                    Toast.makeText(requireContext(), reason, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                VideoDownloadService.start(requireContext(), downloadRequest.newJobRequest());
+                Toast.makeText(requireContext(), "已加入下载队列", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
+            public void openDownloads() {
+                startActivity(new android.content.Intent(requireContext(), VideoDownloadsActivity.class));
             }
 
             @Override
@@ -521,6 +540,13 @@ public class PlayFragment extends BaseLazyFragment {
 
     private boolean isM3u8ProxyUrl(String url) {
         return !TextUtils.isEmpty(m3u8ProxyUrl) && url.equals(m3u8ProxyUrl);
+    }
+
+    private void clearResolvedPlayback() {
+        webPlayUrl = null;
+        replayHeaders = null;
+        replayHeaderUrl = null;
+        downloadRequest = null;
     }
 
     private void clearM3u8ProxyUrl() {
@@ -975,12 +1001,15 @@ public class PlayFragment extends BaseLazyFragment {
         mController.playM3u8(url,headers);
     }
     public void goPlayUrl(String url, HashMap<String, String> headers) {
+        goPlayUrl(url, headers, url);
+    }
+
+    private void goPlayUrl(String url, HashMap<String, String> headers, String headerUrl) {
         LOG.i("echo-goPlayUrl:" + url);
         if (TextUtils.isEmpty(url)) {
             handleResolvePlayUrlFailed("获取播放地址为空");
             return;
         }
-        if(autoRetryCount==0)webPlayUrl=url;
         if (mActivity == null) return;
         if (!isAdded()) return;
         final String finalUrl = url;
@@ -991,6 +1020,15 @@ public class PlayFragment extends BaseLazyFragment {
                 if (mVideoView != null) {
                     if (finalUrl != null) {
                         String url = finalUrl;
+                        if (autoRetryCount == 0) {
+                            webPlayUrl = url;
+                            replayHeaders = headers == null ? null : new HashMap<>(headers);
+                            replayHeaderUrl = headerUrl;
+                        }
+                        String mediaUrl = isM3u8ProxyUrl(url) ? m3u8SourceUrl : url;
+                        String mediaId = mVodInfo == null ? "" : mVodInfo.id + ":" + mVodInfo.playFlag + ":" + mVodInfo.playIndex;
+                        downloadRequest = DownloadRequest.fromPlayback(mVodInfo == null ? "" : mVodInfo.sourceKey,
+                                mediaId, getCastTitle(), mediaUrl, headers, headerUrl);
                         try {
                             int playerType = mVodPlayerCfg.getInt("pl");
                             if (playerType >= 10) {
@@ -1197,7 +1235,7 @@ public class PlayFragment extends BaseLazyFragment {
                         }
                         mHandler.removeMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT);
                         publishQuality(info);
-                        webPlayUrl = null;
+                        clearResolvedPlayback();
                         progressKey = info.optString("proKey", null);
                         boolean parse = info.optString("parse", "1").equals("1");
                         boolean jx = info.optString("jx", "0").equals("1");
@@ -1698,7 +1736,7 @@ public class PlayFragment extends BaseLazyFragment {
                     stopParse();
                     initParseLoadFound();
                     if(mVideoView!=null) mVideoView.release();
-                    playUrl(webPlayUrl, webHeaderMap);
+                    goPlayUrl(webPlayUrl, replayHeaders, replayHeaderUrl);
                     return true;
                 }
             }
@@ -1951,7 +1989,7 @@ public class PlayFragment extends BaseLazyFragment {
         stopParse();
         playbackStarted = false;
         playTimeoutBasePosition = 0;
-        webPlayUrl = null;
+        clearResolvedPlayback();
         webHeaderMap = null;
         initParseLoadFound();
         allowSwitchPlayer=true;
@@ -2056,6 +2094,9 @@ public class PlayFragment extends BaseLazyFragment {
     private String webUserAgent;
     private HashMap<String, String > webHeaderMap;
     private String webPlayUrl;
+    private HashMap<String, String> replayHeaders;
+    private String replayHeaderUrl;
+    private DownloadRequest downloadRequest;
     private String m3u8ProxyUrl;
     private String m3u8SourceUrl;
 
@@ -2233,7 +2274,7 @@ public class PlayFragment extends BaseLazyFragment {
         }
         mController.stopOther();
         resetDanmuState();
-        webPlayUrl = null;
+        clearResolvedPlayback();
         webHeaderMap = null;
         initParseLoadFound();
     }

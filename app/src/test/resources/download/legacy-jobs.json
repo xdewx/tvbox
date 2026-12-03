@@ -1,0 +1,129 @@
+[
+  {
+    "request": {
+      "id": "5e50ab17-8b6a-46e9-9311-6a4e40616b10",
+      "sourceId": "fixture",
+      "mediaId": "partial.mp4",
+      "title": "partial.mp4",
+      "url": "https://fixture.invalid/partial.mp4",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "PAUSED",
+    "bytesDownloaded": 4096,
+    "totalBytes": 8192,
+    "validator": "\"untrusted-fixture\""
+  },
+  {
+    "request": {
+      "id": "6c1b81a8-0d53-448a-8ef8-b61216b1dbde",
+      "sourceId": "fixture",
+      "mediaId": "partial.m3u8",
+      "title": "partial.m3u8",
+      "url": "https://fixture.invalid/partial.m3u8",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "PAUSED",
+    "bytesDownloaded": 4096,
+    "totalBytes": 0
+  },
+  {
+    "request": {
+      "id": "9cdcf479-ff9e-4866-8371-74a514ccb757",
+      "sourceId": "fixture",
+      "mediaId": "failed.m3u8",
+      "title": "failed.m3u8",
+      "url": "https://fixture.invalid/failed.m3u8",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "FAILED",
+    "bytesDownloaded": 4096,
+    "totalBytes": 0,
+    "error": "Fixture interrupted"
+  },
+  {
+    "request": {
+      "id": "f1c2cd59-be18-4f14-8d18-0d6d620f5394",
+      "sourceId": "fixture",
+      "mediaId": "disguised",
+      "title": "disguised",
+      "url": "https://fixture.invalid/disguised",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "COMPLETED",
+    "bytesDownloaded": 92,
+    "totalBytes": 92,
+    "localResource": "/fixture/offline_media/f1c2cd59-be18-4f14-8d18-0d6d620f5394/video.mp4",
+    "validator": "\"fixture-index\""
+  },
+  {
+    "request": {
+      "id": "29a2aab9-4f4c-4759-bfad-9ebe3916adc4",
+      "sourceId": "fixture",
+      "mediaId": "empty.m3u8",
+      "title": "empty.m3u8",
+      "url": "https://fixture.invalid/empty.m3u8",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "COMPLETED",
+    "bytesDownloaded": 0,
+    "totalBytes": 0,
+    "localResource": "/fixture/offline_media/29a2aab9-4f4c-4759-bfad-9ebe3916adc4/index.m3u8"
+  },
+  {
+    "request": {
+      "id": "225ac6cb-c255-493d-85b6-8a7be813afd7",
+      "sourceId": "fixture",
+      "mediaId": "valid.mp4",
+      "title": "valid.mp4",
+      "url": "https://fixture.invalid/valid.mp4",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "COMPLETED",
+    "bytesDownloaded": 1675,
+    "totalBytes": 1675,
+    "localResource": "/fixture/offline_media/225ac6cb-c255-493d-85b6-8a7be813afd7/video.mp4",
+    "validator": "\"fixture-blue\""
+  },
+  {
+    "request": {
+      "id": "750eb768-f61c-4e35-96be-1743c2658812",
+      "sourceId": "fixture",
+      "mediaId": "valid.m3u8",
+      "title": "valid.m3u8",
+      "url": "https://fixture.invalid/valid.m3u8",
+      "headers": {
+        "Cookie": "fixture-only\u003dblue",
+        "Referer": "https://fixture.invalid/player",
+        "User-Agent": "LegacyFixture"
+      }
+    },
+    "status": "COMPLETED",
+    "bytesDownloaded": 3384,
+    "totalBytes": 0,
+    "localResource": "/fixture/offline_media/750eb768-f61c-4e35-96be-1743c2658812/index.m3u8"
+  }
+]

@@ -75,6 +75,12 @@
             android:name=".ui.activity.LocalFileActivity"
             android:screenOrientation="sensorLandscape" />
         <activity
+            android:name=".ui.activity.VideoDownloadsActivity"
+            android:screenOrientation="sensorLandscape" />
+        <activity
+            android:name=".ui.activity.OfflinePlaybackActivity"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".ui.activity.TransferActivity"
             android:screenOrientation="sensorLandscape" />
 
@@ -85,6 +91,11 @@
         <service
             android:name=".player.MusicPlaybackService"
             android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
+        <service
+            android:name=".download.VideoDownloadService"
+            android:foregroundServiceType="dataSync"
             android:exported="false" />
 
         <receiver
