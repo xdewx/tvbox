@@ -76,8 +76,10 @@ class _TvboxHomeState extends State<TvboxHome> {
 
   String _message(Object e) => e
       .toString()
-      .replaceFirst('Exception: ', '')
-      .replaceFirst('FormatException: ', '');
+      .replaceFirst('HttpException: ', '')
+      .replaceFirst('HandshakeException: ', '')
+      .replaceFirst('FormatException: ', '')
+      .replaceFirst('Exception: ', '');
 
   String _formatPosition(Duration value) {
     final seconds = value.inSeconds;
@@ -119,74 +121,104 @@ class _TvboxHomeState extends State<TvboxHome> {
   Future<void> _import() async {
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('导入数据源'),
-        content: SizedBox(
-          width: 520,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _urlController,
-                decoration: const InputDecoration(
-                  labelText: '配置 URL',
-                  hintText: 'https://example.com/config.json',
-                ),
+      builder: (dialogContext) {
+        var allowUntrustedCertificate = false;
+        var importError = '';
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('导入数据源'),
+            content: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: _urlController,
+                    decoration: const InputDecoration(
+                      labelText: '配置 URL',
+                      hintText: 'https://example.com/config.json',
+                    ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: allowUntrustedCertificate,
+                    onChanged: (value) =>
+                        setDialogState(() => allowUntrustedCertificate = value),
+                    title: const Text('仅本次允许不受信任证书'),
+                    subtitle: const Text(
+                      '仅用于上方配置 URL。只在确认信任该服务器时开启；不会影响 API、播放或下载请求。',
+                    ),
+                  ),
+                  if (importError.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        importError,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _pasteController,
+                    maxLines: 5,
+                    decoration: const InputDecoration(
+                      labelText: '或粘贴 TVBox 配置 JSON',
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _pasteController,
-                maxLines: 5,
-                decoration: const InputDecoration(
-                  labelText: '或粘贴 TVBox 配置 JSON',
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  final result = await FilePicker.pickFiles(
+                    type: FileType.custom,
+                    allowedExtensions: ['json'],
+                  );
+                  final path = result.isEmpty ? null : result.first.path;
+                  if (path != null) {
+                    _pasteController.text = await File(path).readAsString();
+                  }
+                },
+                child: const Text('选择文件'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  setDialogState(() => importError = '');
+                  try {
+                    final pasted = _pasteController.text.trim();
+                    final raw = pasted.isNotEmpty
+                        ? pasted
+                        : await sourcesRepo.fetchConfiguration(
+                            Uri.parse(_urlController.text.trim()),
+                            allowUntrustedCertificate:
+                                allowUntrustedCertificate,
+                          );
+                    await sourcesRepo.importConfiguration(raw);
+                    _pasteController.clear();
+                    _urlController.clear();
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                    await _load();
+                  } catch (e) {
+                    if (dialogContext.mounted) {
+                      setDialogState(() => importError = _message(e));
+                    }
+                  }
+                },
+                child: const Text('导入'),
               ),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              final result = await FilePicker.pickFiles(
-                type: FileType.custom,
-                allowedExtensions: ['json'],
-              );
-              final path = result.isEmpty ? null : result.first.path;
-              if (path != null) {
-                _pasteController.text = await File(path).readAsString();
-              }
-            },
-            child: const Text('选择文件'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              try {
-                final pasted = _pasteController.text.trim();
-                final raw = pasted.isNotEmpty
-                    ? pasted
-                    : await sourcesRepo.fetchConfiguration(
-                        Uri.parse(_urlController.text.trim()),
-                      );
-                await sourcesRepo.importConfiguration(raw);
-                _pasteController.clear();
-                _urlController.clear();
-                if (dialogContext.mounted) Navigator.pop(dialogContext);
-                await _load();
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text(_message(e))));
-                }
-              }
-            },
-            child: const Text('导入'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 

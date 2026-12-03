@@ -3,7 +3,10 @@ import 'models.dart';
 abstract interface class SourceRepository {
   Future<List<SourceConfig>> listSources();
   Future<void> importConfiguration(String json);
-  Future<String> fetchConfiguration(Uri uri);
+  Future<String> fetchConfiguration(
+    Uri uri, {
+    bool allowUntrustedCertificate = false,
+  });
 }
 
 abstract interface class CatalogRepository {

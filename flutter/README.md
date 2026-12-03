@@ -9,7 +9,7 @@
 - TVBox `type: 1` HTTPS JSON API，常用 `ac=list`、`ac=detail&ids=...` 和 `class`、`list`、`vod_*` 字段。
 - Android IPA-366 的 51cg v4 配置：`key=51cg`、`type=3`、`api` 路径以 `/51cg-v4.js` 结尾。Flutter 用固定域名上的 Dart 适配器读取分类、文章卡片和 `.dplayer[data-config]` 中的 HTTPS HLS 地址，不执行配置中的远程 JS。
 
-配置 URL、数据源 API、播放地址和下载地址都要求通过标准 HTTPS 证书验证。IPA-366 当前 RustFS 配置域名证书不受信任时，请从可信 HTTPS 位置导入同一配置 JSON；App 不提供关闭 TLS 校验选项。自制 fixture 可用于测试，不要求访问 51cg 实际媒体。
+配置 URL 默认执行标准 HTTPS 证书验证。导入弹窗可选择“仅本次允许不受信任证书”：只对本次输入的配置 URL 请求生效，默认关闭、不保存；仅在确认信任该配置服务器时启用。启用例外时不跟随重定向；其他情况下也拒绝跨源重定向。例外不会用于配置中的数据源 API、51cg 页面、媒体播放、下载或其他请求，后续请求仍按标准证书验证。粘贴 JSON 和本地文件导入不受此选项影响。自制 fixture 可用于测试，不要求访问 51cg 实际媒体。
 
 ## 构建
 
@@ -24,6 +24,8 @@ flutter build linux --release
 ```
 
 Android 产物为 `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`。当前 Gradle release 配置使用 Flutter 模板的 debug 签名，因此 APK 可供侧载验收，不可作为商店发布签名。
+
+`flutter test` 中 HTTPS 证书边界测试会调用 PATH 中的 `openssl` 临时生成自签名测试证书；证书和私钥只写入系统临时目录，测试结束时删除，不输出其内容。
 
 Linux 构建需要 Flutter Linux 桌面依赖（clang、CMake、Ninja、GTK development headers）和 `libmpv-dev`。Ubuntu/Debian 主机可通过系统包管理器安装 `libmpv-dev` 后执行 `flutter build linux --release`。没有系统安装权限时，可把兼容当前发行版/架构的 deb 解包到项目内目录；下面是本轮 Ubuntu 26.04 x86_64 验证过的命令：
 
@@ -97,7 +99,7 @@ App 中从“配置 URL”导入 `https://10.0.2.2:8443/config.json`。Android E
 
 ## 本轮验证
 
-- `flutter analyze`：通过，无问题；`flutter test`：9 项通过，覆盖 type=1 JSON API、51cg 搜索/页面契约、下载完成和中断重启持久化，以及 HLS BYTERANGE/live playlist 拒绝。
+- `flutter analyze`：通过，无问题；`flutter test`：14 项通过，覆盖 type=1 JSON API、51cg 搜索/页面契约、下载完成和中断重启持久化、HLS BYTERANGE/live playlist 拒绝，以及配置 URL TLS 例外边界。
 - 最新 Android arm64/x86_64 APK 均构建成功，均为 Flutter 模板 debug 签名的 release build。x86_64 SwiftShader AVD 从 App UI 导入本地 HTTPS JSON 源，打开分类/条目详情，MP4 与 HLS 请求均经 TLS 成功，屏幕计时分别推进到 `0:03/0:20` 和 `0:04/0:20`。主动下载 MP4 后任务显示“已完成”，开飞行模式后从离线页播放，计时推进到 `0:03`；离线播放期间服务端无新增媒体请求。SwiftShader 上视频画面仍为黑色，因此只确认解复用/计时推进和离线读取，未确认可见视频帧正确渲染。
 - Linux release 构建成功，采用上述用户目录解包依赖方式；设置本地 `LD_LIBRARY_PATH` 后启动 smoke check 保持运行 8 秒。
 - 当前主机是 Linux；GitHub 仓库没有在线 macOS Actions runner，未验证 iOS 构建、签名或安装。

@@ -30,16 +30,80 @@ class LocalSourceRepository implements SourceRepository {
   }
 
   @override
-  Future<String> fetchConfiguration(Uri uri) async {
-    if (uri.scheme != 'https') {
+  Future<String> fetchConfiguration(
+    Uri uri, {
+    bool allowUntrustedCertificate = false,
+  }) async {
+    if (uri.scheme != 'https' ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
       throw const FormatException('配置导入只允许 HTTPS 地址');
     }
-    final response = await http.get(uri).timeout(const Duration(seconds: 20));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException('配置请求失败（HTTP ${response.statusCode}）');
+
+    final client = HttpClient();
+    if (allowUntrustedCertificate) {
+      final expectedHost = uri.host;
+      final expectedPort = uri.port;
+      client.badCertificateCallback = (_, host, port) =>
+          host == expectedHost && port == expectedPort;
     }
-    return response.body;
+
+    try {
+      var requestUri = uri;
+      for (var redirects = 0; ; redirects++) {
+        final request = await client
+            .getUrl(requestUri)
+            .timeout(const Duration(seconds: 20));
+        request.followRedirects = false;
+        final response = await request.close().timeout(
+          const Duration(seconds: 20),
+        );
+
+        if (response.isRedirect) {
+          final location = response.headers.value(HttpHeaders.locationHeader);
+          await response.drain<void>().timeout(const Duration(seconds: 20));
+          if (location == null) {
+            throw const HttpException('配置服务器返回了无效重定向');
+          }
+          final redirectUri = requestUri.resolve(location);
+          if (!_sameOrigin(uri, redirectUri)) {
+            throw const HttpException('配置请求拒绝跨源重定向');
+          }
+          if (allowUntrustedCertificate) {
+            throw const HttpException(
+              '证书例外只对输入的配置 URL 生效，不跟随重定向；请改用最终 HTTPS URL。',
+            );
+          }
+          if (redirects >= 5) {
+            throw const HttpException('配置请求重定向次数过多');
+          }
+          requestUri = redirectUri;
+          continue;
+        }
+
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw HttpException('配置请求失败（HTTP ${response.statusCode}）');
+        }
+        return await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 20));
+      }
+    } on HandshakeException {
+      throw const HttpException(
+        '配置服务器证书验证失败。默认拒绝不受信任证书；仅在确认信任该 HTTPS 配置服务器时，可对本次配置 URL 启用例外。',
+      );
+    } finally {
+      client.close(force: true);
+    }
   }
+
+  bool _sameOrigin(Uri expected, Uri actual) =>
+      actual.scheme == 'https' &&
+      actual.userInfo.isEmpty &&
+      actual.host == expected.host &&
+      actual.port == expected.port;
 }
 
 class TvboxJsonCatalogRepository
