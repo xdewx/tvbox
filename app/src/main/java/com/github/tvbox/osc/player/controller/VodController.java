@@ -258,7 +258,6 @@ public class VodController extends BaseController {
     LinearLayout tv_screen_display; //增加屏显布局
     TextView mCastBtn;
     TextView mDownloadBtn;
-    TextView mDownloadsBtn;
     TextView net_play_speed;
     private boolean hasDanmu = false;
     private boolean showParse;
@@ -371,7 +370,6 @@ public class VodController extends BaseController {
         mScreenDisplay = findViewById(R.id.screen_display);
         mCastBtn = findViewById(R.id.play_cast);
         mDownloadBtn = findViewById(R.id.play_download);
-        mDownloadsBtn = findViewById(R.id.play_downloads);
         updateDanmuBtn();
         updateDanmuSearchUiBtn();
         backBtn.setOnClickListener(new OnClickListener() {
@@ -972,9 +970,6 @@ public class VodController extends BaseController {
         mDownloadBtn.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View view) { if (listener != null) listener.downloadCurrent(); }
         });
-        mDownloadsBtn.setOnClickListener(new OnClickListener() {
-            @Override public void onClick(View view) { if (listener != null) listener.openDownloads(); }
-        });
         if (Build.VERSION.SDK_INT < 30) {
             mCastBtn.setVisibility(GONE);
         } else {
@@ -1311,7 +1306,6 @@ public class VodController extends BaseController {
 
         void downloadCurrent();
 
-        void openDownloads();
 
         void setAllowSwitchPlayer(boolean isAllow);
     }
@@ -1877,7 +1871,7 @@ public class VodController extends BaseController {
         return webPlayUrl;
     }
 
-    public String encodeUrl(String url) {
+    public static String encodeUrl(String url) {
         try {
             return URLEncoder.encode(url, "UTF-8");
         } catch (Exception e) {
@@ -2032,7 +2026,7 @@ public class VodController extends BaseController {
         }
     }
 
-    public String firstUrlByArray(String url)
+    public static String firstUrlByArray(String url)
     {
         try {
             JSONArray urlArray = new JSONArray(url);
@@ -2048,7 +2042,7 @@ public class VodController extends BaseController {
         return url;
     }
 
-    public void evaluateScript(SourceBean sourceBean,String url, WebView web_view, XWalkView xWalk_view){
+    public static void evaluateScript(SourceBean sourceBean,String url, WebView web_view, XWalkView xWalk_view){
         String clickSelector = sourceBean.getClickSelector().trim();
         clickSelector=clickSelector.isEmpty()?VideoParseRuler.getHostScript(url):clickSelector;
         if (!clickSelector.isEmpty()) {

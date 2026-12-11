@@ -159,7 +159,9 @@ public class LegacyDownloadTest {
             String id = load("partial.m3u8", server).request.id;
             restart();
             queue.resume(id);
-            assertEquals(11072, await(id, DownloadStatus.COMPLETED).bytesDownloaded);
+            DownloadJob done = await(id, DownloadStatus.COMPLETED);
+            assertEquals(11072, done.bytesDownloaded);
+            assertEquals(6976, done.mediaBytes);
             assertEquals(4096L, savedBytes.get(0).longValue());
             assertFalse(savedBytes.contains(0L));
             checkHeaders();

@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.NonNull;
+import androidx.core.util.Consumer;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
@@ -53,6 +54,7 @@ import org.json.JSONObject;
 
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
@@ -98,6 +100,9 @@ public class SourceViewModel extends ViewModel {
     public Gson gson;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicInteger playRequestSeq = new AtomicInteger();
+    private final Object playHttpTag = new Object();
+    private final Object playExtensionLock = new Object();
+    private Call playExtensionCall;
 
     public SourceViewModel() {
         sortResult = new MutableLiveData<>();
@@ -113,6 +118,8 @@ public class SourceViewModel extends ViewModel {
 
     public static final ExecutorService spThreadPool = Executors.newSingleThreadExecutor();
     private static final ExecutorService httpPrepareThreadPool = Executors.newFixedThreadPool(3);
+    // Preview and download can both resolve a cold extension while source searches are waiting.
+    private static final ExecutorService playExtensionThreadPool = Executors.newFixedThreadPool(2);
 
     //homeContent缓存，最多存储5个sourceKey的AbsSortXml对象
     private static final Map<String, AbsSortXml> sortCache = new LinkedHashMap<String, AbsSortXml>(5, 0.75f, true) {
@@ -1163,7 +1170,7 @@ public class SourceViewModel extends ViewModel {
     }
     // playerContent
     public void getPlay(String sourceKey, String playFlag, String progressKey, String url, String subtitleKey) {
-        final int requestSeq = playRequestSeq.incrementAndGet();
+        final int requestSeq = nextPlayRequest();
         SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
         boolean pushFallback = isPushFallback(sourceKey, sourceBean);
         PushUrl pushUrl = pushFallback ? parsePushUrl(url) : createPushUrl(url);
@@ -1250,59 +1257,111 @@ public class SourceViewModel extends ViewModel {
                 postPlayResult(requestSeq, null);
             }
         } else if (type == 4) {
-            String extend=sourceBean.getExt();
-            extend=getFixUrl(extend);
-
-            GetRequest<String> request = OkGo.<String>get(sourceBean.getApi())
-                    .tag("play")
-                    .params("play", requestUrl)
-                    .params("flag" ,playFlag);
-            // 当 extend 不为空且非空字符串时添加参数
-            if (extend != null && !extend.isEmpty()) {
-                request.params("extend", extend);
-            }
-            request.execute(new AbsCallback<String>() {
-                    @Override
-                    public String convertResponse(okhttp3.Response response) throws Throwable {
-                        if (response.body() != null) {
-                            return response.body().string();
-                        } else {
-                            throw new IllegalStateException("网络请求错误");
-                        }
-                    }
-
-                    @Override
-                    public void onSuccess(Response<String> response) {
-                        String json = response.body();
-                        LOG.i(json);
-                        try {
-                            JSONObject result = normalizePlayerResult(new JSONObject(json));
-                            result.put("key", url);
-                            mergePushHeaders(result, pushUrl);
-                            result.put("proKey", progressKey);
-                            result.put("subtKey", subtitleKey);
-                            if (!result.has("flag"))
-                                result.put("flag", playFlag);
-                            postPlayResult(requestSeq, result);
-                        } catch (Throwable th) {
-                            th.printStackTrace();
-                            postPlayResult(requestSeq, null);
-                        }
-                    }
-
-                    @Override
-                    public void onError(Response<String> response) {
-                        super.onError(response);
-                        postPlayResult(requestSeq, null);
-                    }
+            String extension = sourceBean.getExt();
+            Consumer<String> startRequest = resolvedExtension -> {
+                if (requestSeq != playRequestSeq.get()) return;
+                try {
+                    requestRemotePlay(sourceBean, playFlag, progressKey, url, subtitleKey, pushUrl,
+                            requestSeq, resolvedExtension);
+                } catch (RuntimeException ignored) {
+                    postPlayResult(requestSeq, null);
+                }
+            };
+            String ready = getReadyExtension(extension);
+            if (ready != null) {
+                startRequest.accept(ready);
+            } else {
+                playExtensionThreadPool.execute(() -> {
+                    if (requestSeq != playRequestSeq.get()) return;
+                    String resolved = getFixUrlDirect(extension, () -> readPlayExtension(extension, requestSeq));
+                    mainHandler.post(() -> startRequest.accept(resolved));
                 });
-        }else {
+            }
+        } else {
             postPlayResult(requestSeq, null);
         }
     }
 
+    private void requestRemotePlay(SourceBean sourceBean, String playFlag, String progressKey,
+                                   String url, String subtitleKey, PushUrl pushUrl, int requestSeq, String extend) {
+        GetRequest<String> request = OkGo.<String>get(sourceBean.getApi())
+                .tag(playHttpTag)
+                .params("play", pushUrl.url)
+                .params("flag", playFlag);
+        // 当 extend 不为空且非空字符串时添加参数
+        if (extend != null && !extend.isEmpty()) {
+            request.params("extend", extend);
+        }
+        request.execute(new AbsCallback<String>() {
+            @Override
+            public String convertResponse(okhttp3.Response response) throws Throwable {
+                if (response.body() != null) {
+                    return response.body().string();
+                } else {
+                    throw new IllegalStateException("网络请求错误");
+                }
+            }
+
+            @Override
+            public void onSuccess(Response<String> response) {
+                String json = response.body();
+                try {
+                    JSONObject result = normalizePlayerResult(new JSONObject(json));
+                    result.put("key", url);
+                    mergePushHeaders(result, pushUrl);
+                    result.put("proKey", progressKey);
+                    result.put("subtKey", subtitleKey);
+                    if (!result.has("flag"))
+                        result.put("flag", playFlag);
+                    postPlayResult(requestSeq, result);
+                } catch (Throwable th) {
+                    th.printStackTrace();
+                    postPlayResult(requestSeq, null);
+                }
+            }
+
+            @Override
+            public void onError(Response<String> response) {
+                super.onError(response);
+                postPlayResult(requestSeq, null);
+            }
+        });
+    }
+
     public void cancelPlayRequest() {
-        playRequestSeq.incrementAndGet();
+        nextPlayRequest();
+        OkGo.getInstance().cancelTag(playHttpTag);
+    }
+
+    private int nextPlayRequest() {
+        synchronized (playExtensionLock) {
+            int sequence = playRequestSeq.incrementAndGet();
+            if (playExtensionCall != null) {
+                playExtensionCall.cancel();
+                playExtensionCall = null;
+            }
+            return sequence;
+        }
+    }
+
+    private String readPlayExtension(String extension, int requestSeq) throws IOException {
+        Call call = OkHttp.newCall(extension);
+        call.timeout().timeout(EXTENSION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        synchronized (playExtensionLock) {
+            if (requestSeq != playRequestSeq.get()) return "";
+            playExtensionCall = call;
+        }
+        try (okhttp3.Response response = call.execute()) {
+            return response.body() == null ? "" : response.body().string();
+        } catch (InterruptedIOException timeout) {
+            throw timeout;
+        } catch (IOException ignored) {
+            return "";
+        } finally {
+            synchronized (playExtensionLock) {
+                if (playExtensionCall == call) playExtensionCall = null;
+            }
+        }
     }
 
     private boolean shouldDirectPlay(SourceBean sourceBean, String requestUrl) {
@@ -1491,9 +1550,22 @@ public class SourceViewModel extends ViewModel {
     }
 
     private static final ConcurrentHashMap<String, String> extendCache = new ConcurrentHashMap<>();
+    private static final int EXTENSION_TIMEOUT_SECONDS = 20;
+
+    public static long getRemotePlayPreparationTimeoutMs(SourceBean source) {
+        if (source == null || source.getType() != 4) return 0;
+        return getReadyExtension(source.getExt()) == null ? TimeUnit.SECONDS.toMillis(EXTENSION_TIMEOUT_SECONDS) : 0;
+    }
+
+    private static String getReadyExtension(String extension) {
+        if (TextUtils.isEmpty(extension)) return "";
+        if (!extension.startsWith("http")) return extension;
+        // Null is a cache miss. A cached empty string is ready and omits the extend parameter.
+        return extendCache.get(MD5.string2MD5(extension));
+    }
 
     private String getFixUrl(final String extend) {
-        return getFixUrl(extend, 20);
+        return getFixUrl(extend, EXTENSION_TIMEOUT_SECONDS);
     }
 
     private String getFixUrl(final String extend, final long timeoutSeconds) {
@@ -1971,12 +2043,13 @@ public class SourceViewModel extends ViewModel {
     }
 
     private String getFixUrlDirect(final String extend) {
-        if (TextUtils.isEmpty(extend)) return "";
-        if (!extend.startsWith("http")) return extend;
+        return getFixUrlDirect(extend, () -> OkHttp.string(extend, null));
+    }
+
+    private String getFixUrlDirect(String extend, Callable<String> readRemote) {
+        String ready = getReadyExtension(extend);
+        if (ready != null) return ready;
         final String key = MD5.string2MD5(extend);
-        if (extendCache.containsKey(key)) {
-            return extendCache.get(key);
-        }
         String result = extend;
         try {
             if (extend.startsWith("http://127.0.0.1")) {
@@ -1986,15 +2059,14 @@ public class SourceViewModel extends ViewModel {
                 result = tryMinifyJson(result);
                 extendCache.putIfAbsent(key, result);
             } else {
-                result = OkHttp.string(extend, null);
+                result = readRemote.call();
                 if (!TextUtils.isEmpty(result)) {
                     result = tryMinifyJson(result);
                     if (result.length() > 2500) result = extend;
                     extendCache.putIfAbsent(key, result);
                 }
             }
-        } catch (Throwable th) {
-            th.printStackTrace();
+        } catch (Exception ignored) {
             return extend;
         }
         return result;

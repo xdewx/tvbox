@@ -8,6 +8,8 @@ public final class DownloadJob {
     public DownloadStatus status;
     public long bytesDownloaded;
     public long totalBytes;
+    public long downloadedAt;
+    public long mediaBytes;
     public String localResource;
     public String error;
     public String validator;
@@ -16,6 +18,7 @@ public final class DownloadJob {
         this.fileStateVersion = CURRENT_FILE_STATE_VERSION;
         this.request = request;
         this.status = DownloadStatus.QUEUED;
+        this.downloadedAt = System.currentTimeMillis();
     }
 
     public int getProgressPercent() {
@@ -33,6 +36,10 @@ public final class DownloadJob {
             case FAILED: return next == DownloadStatus.QUEUED || next == DownloadStatus.CANCELLED;
             default: return false;
         }
+    }
+
+    public boolean isActive() {
+        return status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING;
     }
 
     public void transitionTo(DownloadStatus next) {

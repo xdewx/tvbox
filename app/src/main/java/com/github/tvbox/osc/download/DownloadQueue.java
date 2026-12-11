@@ -34,13 +34,15 @@ final class DownloadQueue {
     }
 
     synchronized void resume(String id) {
-        DownloadJob job = repository.find(id);
-        if (job == null || tasks.containsKey(id)) return;
-        if (job.canTransitionTo(DownloadStatus.QUEUED) && job.status != DownloadStatus.QUEUED) {
+        synchronized (repository) {
+            DownloadJob job = repository.find(id);
+            if (job == null || tasks.containsKey(id) || !job.canTransitionTo(DownloadStatus.QUEUED)
+                    || job.status == DownloadStatus.QUEUED) return;
             if (job.status == DownloadStatus.NEEDS_REDOWNLOAD) {
                 job.localResource = null;
                 job.bytesDownloaded = 0;
                 job.totalBytes = 0;
+                job.mediaBytes = 0;
             }
             job.transitionTo(DownloadStatus.QUEUED);
             job.error = null;
@@ -64,13 +66,15 @@ final class DownloadQueue {
             if (task.call != null) task.call.cancel();
             return;
         }
-        DownloadJob job = task == null ? repository.find(id) : task.job;
-        if (job == null || job.status == DownloadStatus.COMPLETED || job.status == DownloadStatus.CANCELLED) return;
-        if (cancel) DownloadCancellation.cancel(job, repository.getJobDirectory(id));
-        else if (job.status == DownloadStatus.QUEUED) job.transitionTo(DownloadStatus.PAUSED);
-        else return;
-        tasks.remove(id);
-        repository.save(job);
+        synchronized (repository) {
+            DownloadJob job = task == null ? repository.find(id) : task.job;
+            if (job == null || job.status == DownloadStatus.COMPLETED || job.status == DownloadStatus.CANCELLED) return;
+            if (cancel) DownloadCancellation.cancel(job, repository.getJobDirectory(id));
+            else if (job.status == DownloadStatus.QUEUED) job.transitionTo(DownloadStatus.PAUSED);
+            else return;
+            tasks.remove(id);
+            repository.save(job);
+        }
         listener.changed();
         if (tasks.isEmpty()) listener.idle();
     }
@@ -89,6 +93,7 @@ final class DownloadQueue {
         boolean cancelRequested;
         long lastUpdate;
         boolean published;
+        long playlistMediaBytes;
 
         Task(DownloadJob job) { this.job = job; }
 
@@ -116,6 +121,8 @@ final class DownloadQueue {
                     job.error = userError(failure);
                 } else {
                     job.localResource = result.getAbsolutePath();
+                    job.downloadedAt = System.currentTimeMillis();
+                    job.mediaBytes = playlistMediaBytes > 0 ? playlistMediaBytes : result.length();
                     job.transitionTo(DownloadStatus.COMPLETED);
                 }
                 repository.save(job);
@@ -140,6 +147,7 @@ final class DownloadQueue {
         }
 
         @Override public void onHlsBytesReceived(long count) {
+            playlistMediaBytes += count;
             onProgress(job.bytesDownloaded + count, -1);
         }
 

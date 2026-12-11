@@ -142,6 +142,7 @@ repositories {
 
 }
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     api fileTree(dir: "libs", include: ["*.jar","*.aar"])
 
     implementation 'org.nanohttpd:nanohttpd:2.3.1'

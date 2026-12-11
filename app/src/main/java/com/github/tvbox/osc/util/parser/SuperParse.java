@@ -2,144 +2,84 @@ package com.github.tvbox.osc.util.parser;
 
 import android.util.Base64;
 
-import com.github.catvod.crawler.SpiderDebug;
-import com.github.tvbox.osc.util.LOG;
-
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SuperParse {
-    public static HashMap<String, ArrayList<String>> flagWebJx = new HashMap<>();
-    static HashMap<String, ArrayList<String>> configs = null;
-    static LinkedHashMap<String, String> jsonJx = null;
-    static ArrayList<String> webJx = null;
+    private static final Map<String, List<String>> webParsers = new ConcurrentHashMap<>();
 
-    public static JSONObject parse(LinkedHashMap<String, HashMap<String, String>> jx, String flag, String url) {
-        try {
-            // 初始化全局配置（configs）一次
-            if (configs == null) {
-                configs = new HashMap<>();
-                for (Map.Entry<String, HashMap<String, String>> entry : jx.entrySet()) {
-                    String key = entry.getKey();
-                    HashMap<String, String> parseBean = entry.getValue();
-                    if (parseBean == null) {
-                        continue;
-                    }
-                    String type = parseBean.get("type");
-                    if (type == null) {
-                        continue;
-                    }
-                    if ("1".equals(type) || "0".equals(type)) {
-                        try {
-                            String ext = parseBean.get("ext");
-                            if (ext == null) {
-                                continue;
-                            }
-                            JSONArray flagsArray = new JSONObject(ext).getJSONArray("flag");
-                            for (int j = 0; j < flagsArray.length(); j++) {
-                                String flagKey = flagsArray.getString(j);
-                                ArrayList<String> flagJx = configs.get(flagKey);
-                                if (flagJx == null) {
-                                    flagJx = new ArrayList<>();
-                                    configs.put(flagKey, flagJx);
-                                }
-                                flagJx.add(key);
-                            }
-                        } catch (Exception e) {
-                            SpiderDebug.log(e);
-                        }
-                    }
-                }
-            }
+    private final String sessionId = UUID.randomUUID().toString();
+    private final JsonParallel jsonParallel = new JsonParallel();
+    private final LinkedHashMap<String, String> jsonParsers = new LinkedHashMap<>();
+    private boolean cancelled;
 
-            // 根据配置构建 jsonJx 和 webJx
-            jsonJx = new LinkedHashMap<>();
-            webJx = new ArrayList<>();
-            List<String> targetKeys = configs.get(flag);
-            if (targetKeys != null && !targetKeys.isEmpty()) {
-                for (String key : targetKeys) {
-                    HashMap<String, String> parseBean = jx.get(key);
-                    if (parseBean == null) {
-                        continue;
-                    }
-                    String type = parseBean.get("type");
-                    if (type == null) {
-                        continue;
-                    }
-                    if ("1".equals(type)) {
-                        String urlValue = parseBean.get("url");
-                        String ext = parseBean.get("ext");
-                        if (urlValue != null && ext != null) {
-                            jsonJx.put(key, mixUrl(urlValue, ext));
-                        }
-                    } else if ("0".equals(type)) {
-                        String urlValue = parseBean.get("url");
-                        if (urlValue != null) {
-                            webJx.add(urlValue);
-                        }
-                    }
-                }
-            } else {
-                for (Map.Entry<String, HashMap<String, String>> entry : jx.entrySet()) {
-                    String key = entry.getKey();
-                    HashMap<String, String> parseBean = entry.getValue();
-                    if (parseBean == null) {
-                        continue;
-                    }
-                    String type = parseBean.get("type");
-                    if (type == null) {
-                        continue;
-                    }
-                    if ("1".equals(type)) {
-                        String urlValue = parseBean.get("url");
-                        String ext = parseBean.get("ext");
-                        if (urlValue != null && ext != null) {
-                            jsonJx.put(key, mixUrl(urlValue, ext));
-                        }
-                    } else if ("0".equals(type)) {
-                        String urlValue = parseBean.get("url");
-                        if (urlValue != null) {
-                            webJx.add(urlValue);
-                        }
-                    }
-                }
-            }
-            if (!webJx.isEmpty()) {
-                flagWebJx.put(flag, webJx);
-            }
-
-            if (!webJx.isEmpty()) {
-                JSONObject webResult = new JSONObject();
-                webResult.put("url", "proxy://go=SuperParse&flag=" + flag + "&url=" + Base64.encodeToString(url.getBytes(), Base64.DEFAULT | Base64.URL_SAFE | Base64.NO_WRAP));
-                webResult.put("parse", 1);
-                webResult.put("ua", Utils.UaWinChrome);
-                return webResult;
-            }
-        } catch (Exception e) {
-            LOG.i("echo-result"+e.getMessage());
+    public JSONObject prepare(LinkedHashMap<String, HashMap<String, String>> parsers, String flag, String url) {
+        List<String> matching = new ArrayList<>();
+        for (Map.Entry<String, HashMap<String, String>> parser : parsers.entrySet()) {
+            HashMap<String, String> config = parser.getValue();
+            if (config != null && ("0".equals(config.get("type")) || "1".equals(config.get("type")))
+                    && matchesFlag(config.get("ext"), flag)) matching.add(parser.getKey());
         }
-        return new JSONObject();
+
+        List<String> web = new ArrayList<>();
+        for (String name : matching.isEmpty() ? parsers.keySet() : matching) {
+            HashMap<String, String> parser = parsers.get(name);
+            if (parser == null || parser.get("url") == null) continue;
+            if ("0".equals(parser.get("type"))) web.add(parser.get("url"));
+            if ("1".equals(parser.get("type")) && parser.get("ext") != null) {
+                jsonParsers.put(name, mixUrl(parser.get("url"), parser.get("ext")));
+            }
+        }
+
+        synchronized (this) {
+            if (web.isEmpty() || cancelled) return new JSONObject();
+            try {
+                JSONObject result = new JSONObject();
+                result.put("url", "proxy://go=SuperParse&flag=" + sessionId + "&url=" + Base64.encodeToString(
+                        url.getBytes(StandardCharsets.UTF_8), Base64.URL_SAFE | Base64.NO_WRAP));
+                result.put("parse", 1);
+                result.put("ua", Utils.UaWinChrome);
+                webParsers.put(sessionId, web);
+                return result;
+            } catch (JSONException ignored) {
+                return new JSONObject();
+            }
+        }
     }
 
-    public static JSONObject doJsonJx(LinkedHashMap<String, String>json_jxs,String url){
-        LOG.i("echo-jsonJx1"+json_jxs.toString());
-        return JsonParallel.parse(json_jxs, url);
+    private static boolean matchesFlag(String ext, String flag) {
+        if (ext == null || ext.isEmpty()) return false;
+        try {
+            JSONArray flags = new JSONObject(ext).optJSONArray("flag");
+            if (flags == null) return false;
+            for (int index = 0; index < flags.length(); index++) {
+                if (flag.equals(flags.optString(index))) return true;
+            }
+        } catch (JSONException ignored) {
+            return false;
+        }
+        return false;
     }
 
-    public static JSONObject doJsonJx(String url){
-        LOG.i("echo-jsonJx2"+jsonJx.toString());
-        return JsonParallel.parse(jsonJx, url);
+    public JSONObject parseJson(String url) {
+        return jsonParallel.parse(jsonParsers, url);
     }
 
-    public static void stopJsonJx(){
-        JsonParallel.cancelTasks();
+    public synchronized void cancel() {
+        cancelled = true;
+        webParsers.remove(sessionId);
+        jsonParallel.cancel();
     }
 
     private static String mixUrl(String url, String ext) {
@@ -180,8 +120,8 @@ public class SuperParse {
                     "</html>";
 
             StringBuilder jxs = new StringBuilder();
-            if (flagWebJx.containsKey(flag)) {
-                ArrayList<String> jxUrls = flagWebJx.get(flag);
+            List<String> jxUrls = flag == null ? null : webParsers.get(flag);
+            if (jxUrls != null) {
                 for (int i = 0; i < jxUrls.size(); i++) {
                     jxs.append("\"");
                     jxs.append(jxUrls.get(i));
