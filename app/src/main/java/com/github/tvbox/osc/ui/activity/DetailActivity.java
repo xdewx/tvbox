@@ -25,7 +25,9 @@ import android.widget.Toast;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 
+import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentContainerView;
+import androidx.fragment.app.FragmentTransaction;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearSmoothScroller;
@@ -41,10 +43,12 @@ import com.github.tvbox.osc.bean.Movie;
 import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.bean.VodInfo;
 import com.github.tvbox.osc.cache.RoomDataManger;
+import com.github.tvbox.osc.download.VideoDownloadService;
 import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.ui.adapter.SeriesAdapter;
 import com.github.tvbox.osc.ui.adapter.SeriesFlagAdapter;
 import com.github.tvbox.osc.ui.dialog.DescDialog;
+import com.github.tvbox.osc.ui.dialog.EpisodeDialog;
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog;
 import com.github.tvbox.osc.ui.fragment.PlayFragment;
 import com.github.tvbox.osc.util.DefaultConfig;
@@ -101,6 +105,8 @@ public class DetailActivity extends BaseActivity {
     private View llPlayerFragmentContainerBlock;
     private View llPlayerPlace;
     private PlayFragment playFragment = null;
+    private PlayFragment downloadResolver;
+    private static final String DOWNLOAD_RESOLVER_TAG = "detail_download";
     private View thumbContainer;
     private ImageView ivThumb;
     private TextView tvName;
@@ -114,6 +120,7 @@ public class DetailActivity extends BaseActivity {
     private TextView tvPlayUrl;
     private TextView tvDes;
     private TextView tvPlay;
+    private TextView tvDownload;
 //    private TextView tvSort;
     private TextView tvDesc;
     private TextView tvSeriesSort;
@@ -196,6 +203,8 @@ public class DetailActivity extends BaseActivity {
         tvPlayUrl = findViewById(R.id.tvPlayUrl);
         tvDes = findViewById(R.id.tvDes);
         tvPlay = findViewById(R.id.tvPlay);
+        tvDownload = findViewById(R.id.tvDownload);
+        tvDownload.setOnClickListener(view -> chooseDownloadEpisode());
 //        tvSort = findViewById(R.id.tvSort);
         tvDesc = findViewById(R.id.tvDesc);
         tvSeriesSort = findViewById(R.id.mSeriesSortTv);
@@ -634,6 +643,53 @@ public class DetailActivity extends BaseActivity {
 
     private List<Runnable> pauseRunnable = null;
 
+    private void chooseDownloadEpisode() {
+        if (downloadResolver != null) return;
+        String flag = vodInfo == null ? null : vodInfo.playFlag;
+        int index = vodInfo == null ? -1 : vodInfo.playIndex;
+        List<VodInfo.VodSeries> episodes = vodInfo == null || vodInfo.seriesMap == null
+                ? null : vodInfo.seriesMap.get(flag);
+        if (episodes == null || episodes.isEmpty()) {
+            Toast.makeText(this, R.string.download_select_episode, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String site = sourceKey;
+        String vodId = vodInfo.id;
+        String title = vodInfo.name;
+        List<VodInfo.VodSeries> choices = new ArrayList<>(episodes);
+        if (choices.size() == 1 && index == 0) {
+            downloadEpisode(site, vodId, title, flag, index, choices.get(index));
+        } else {
+            new EpisodeDialog(this, getString(R.string.download_select_episode), choices, index,
+                    choice -> downloadEpisode(site, vodId, title, flag, choice, choices.get(choice))).show();
+        }
+    }
+
+    private void downloadEpisode(String site, String vodId, String title, String flag, int index,
+                                 VodInfo.VodSeries episode) {
+        if (downloadResolver != null || isFinishing() || isDestroyed()) return;
+        PlayFragment.MediaQuality quality = playFragment == null ? null
+                : playFragment.getDownloadQuality(site, vodId, flag, episode);
+        Fragment restored = getSupportFragmentManager().findFragmentByTag(DOWNLOAD_RESOLVER_TAG);
+        FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
+        if (restored != null) transaction.remove(restored);
+        PlayFragment resolver = PlayFragment.newDownloadResolver();
+        transaction.add(resolver, DOWNLOAD_RESOLVER_TAG).commitNow();
+        downloadResolver = resolver;
+        tvDownload.setText(R.string.download_resolving);
+        resolver.resolveDownload(site, vodId, title, flag, index, episode, quality,
+                (request, errorMessage) -> {
+                    getSupportFragmentManager().beginTransaction().remove(resolver).commitAllowingStateLoss();
+                    downloadResolver = null;
+                    tvDownload.setText(R.string.video_download);
+                    if (isFinishing() || isDestroyed()) return;
+                    if (request != null) {
+                        VideoDownloadService.start(this, request);
+                    }
+                    Toast.makeText(this, request == null ? errorMessage : R.string.download_queued, Toast.LENGTH_SHORT).show();
+                });
+    }
+
     private void jumpToPlay() {
         if (vodInfo != null && vodInfo.seriesMap.get(vodInfo.playFlag).size() > 0) {
             preFlag = vodInfo.playFlag;
@@ -920,6 +976,7 @@ public class DetailActivity extends BaseActivity {
                         mGridViewFlag.setVisibility(View.VISIBLE);
                         mGridView.setVisibility(View.VISIBLE);
                         tvPlay.setVisibility(View.VISIBLE);
+                        tvDownload.setVisibility(View.VISIBLE);
                         mEmptyPlayList.setVisibility(View.GONE);
 
                         VodInfo vodInfoRecord = RoomDataManger.getVodInfo(sourceKey, vodId);
@@ -975,6 +1032,7 @@ public class DetailActivity extends BaseActivity {
                         mGridView.setVisibility(View.GONE);
                         tvSeriesGroup.setVisibility(View.GONE);
                         tvPlay.setVisibility(View.GONE);
+                        tvDownload.setVisibility(View.GONE);
                         mEmptyPlayList.setVisibility(View.VISIBLE);
                         handleNoPlayableDetail();
                     }

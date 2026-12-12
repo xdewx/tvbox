@@ -25,6 +25,7 @@ import com.github.tvbox.osc.ui.activity.CollectActivity;
 import com.github.tvbox.osc.ui.activity.DetailActivity;
 import com.github.tvbox.osc.ui.activity.FastSearchActivity;
 import com.github.tvbox.osc.ui.activity.HistoryActivity;
+import com.github.tvbox.osc.ui.activity.VideoDownloadsActivity;
 import com.github.tvbox.osc.ui.activity.LivePlayActivity;
 import com.github.tvbox.osc.ui.activity.PushActivity;
 import com.github.tvbox.osc.ui.activity.SearchActivity;
@@ -167,6 +168,9 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
         tvTransfer.setVisibility(ScreenUtils.isTv(mContext) ? View.VISIBLE : View.GONE);
         tvCollect = findViewById(R.id.tvFavorite);
         tvHistory = findViewById(R.id.tvHistory);
+        View downloads = findViewById(R.id.tvDownloads);
+        downloads.setOnClickListener(this);
+        downloads.setOnFocusChangeListener(focusChangeListener);
         tvPush = findViewById(R.id.tvPush);
         tvLive.setOnClickListener(this);
         tvSearch.setOnClickListener(this);
@@ -389,6 +393,8 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
             jumpActivity(TransferActivity.class);
         } else if (v.getId() == R.id.tvHistory) {
             jumpActivity(HistoryActivity.class);
+        } else if (v.getId() == R.id.tvDownloads) {
+            jumpActivity(VideoDownloadsActivity.class);
         } else if (v.getId() == R.id.tvPush) {
             jumpActivity(PushActivity.class);
         } else if (v.getId() == R.id.tvFavorite) {

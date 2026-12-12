@@ -171,6 +171,13 @@
 -keepclassmembers class com.github.tvbox.osc.bean.AbsSortJson$* {
   <fields>;
 }
+# Download records are stored as Gson JSON across app updates.
+-keepclassmembers class com.github.tvbox.osc.download.DownloadJob {
+  <fields>;
+}
+-keepclassmembers class com.github.tvbox.osc.download.DownloadRequest {
+  <fields>;
+}
 -keep,allowobfuscation,allowoptimization class * extends com.google.gson.reflect.TypeToken
 #xstream
 -keep class com.thoughtworks.xstream.converters.extended.SubjectConverter { *; }

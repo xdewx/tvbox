@@ -447,20 +447,7 @@
                 android:background="@drawable/button_dialog_main"
                 android:focusable="true"
                 android:padding="@dimen/vs_10"
-                android:text="保存离线观看"
-                android:textColor="@android:color/white"
-                android:textSize="@dimen/ts_19" />
-
-            <TextView
-                android:id="@+id/play_downloads"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/vs_5"
-                android:layout_marginRight="@dimen/vs_5"
-                android:background="@drawable/button_dialog_main"
-                android:focusable="true"
-                android:padding="@dimen/vs_10"
-                android:text="下载列表"
+                android:text="@string/video_download"
                 android:textColor="@android:color/white"
                 android:textSize="@dimen/ts_19" />
 

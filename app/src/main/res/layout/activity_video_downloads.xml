@@ -1,9 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="#151515" android:padding="24dp">
-    <Button android:id="@+id/download_back" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="返回" />
-    <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
-        <LinearLayout android:id="@+id/download_list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
-    </ScrollView>
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#151821"
+    android:paddingStart="@dimen/vs_40"
+    android:paddingTop="@dimen/vs_20"
+    android:paddingEnd="@dimen/vs_40">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+
+        <Button
+            android:id="@+id/download_back"
+            style="@style/DownloadHistoryButton"
+            android:text="@string/download_back" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/vs_20"
+            android:layout_weight="1"
+            android:text="@string/download_history"
+            android:textColor="@android:color/white"
+            android:textSize="@dimen/ts_30"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/download_search"
+            android:layout_width="@dimen/vs_300"
+            android:layout_height="@dimen/vs_50"
+            android:background="@drawable/button_dialog_main"
+            android:hint="@string/download_search"
+            android:imeOptions="actionDone|flagNoExtractUi"
+            android:inputType="text"
+            android:paddingStart="@dimen/vs_15"
+            android:paddingEnd="@dimen/vs_15"
+            android:singleLine="true"
+            android:textColor="@android:color/white"
+            android:textColorHint="@color/color_CCFFFFFF"
+            android:textSize="@dimen/ts_20" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="@dimen/vs_20"
+        android:layout_weight="1">
+
+        <com.owen.tvrecyclerview.widget.TvRecyclerView
+            android:id="@+id/download_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:descendantFocusability="afterDescendants"
+            android:paddingBottom="@dimen/vs_20" />
+
+        <TextView
+            android:id="@+id/download_empty"
+            android:visibility="gone"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:textColor="@color/color_CCFFFFFF"
+            android:textSize="@dimen/ts_24" />
+    </FrameLayout>
 </LinearLayout>

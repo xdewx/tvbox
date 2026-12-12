@@ -151,7 +151,7 @@ public class LegacyDownloadTest {
         } finally { release.countDown(); }
     }
 
-    @Test public void firstHlsRetryAdds6976ToPersisted4096() throws Exception {
+    @Test public void firstHlsRetryReplacesThePersistedByteCount() throws Exception {
         try (DownloadTestServer server = new DownloadTestServer((path, headers) -> {
             requests.add(headers);
             return DownloadTestServer.Result.body(path.endsWith(".m3u8") ? playlist("clip.ts") : new byte[6976]);
@@ -159,18 +159,20 @@ public class LegacyDownloadTest {
             String id = load("partial.m3u8", server).request.id;
             restart();
             queue.resume(id);
-            assertEquals(11072, await(id, DownloadStatus.COMPLETED).bytesDownloaded);
+            DownloadJob done = await(id, DownloadStatus.COMPLETED);
+            assertEquals(6976, done.bytesDownloaded);
+            assertEquals(6976, done.mediaBytes);
             assertEquals(4096L, savedBytes.get(0).longValue());
-            assertFalse(savedBytes.contains(0L));
+            assertTrue(savedBytes.contains(0L));
             checkHeaders();
         }
     }
 
-    @Test public void pausedLegacyPlaylistRetainsItsReceivedBytes() throws Exception {
+    @Test public void pausedLegacyPlaylistCountsOnlyTheNewAttempt() throws Exception {
         verifyHlsRetry(true);
     }
 
-    @Test public void failedPlaylistCountsRepeatedSegmentBytesAfterRestart() throws Exception {
+    @Test public void failedPlaylistCountsOnlyTheNewAttemptAfterRestart() throws Exception {
         verifyHlsRetry(false);
     }
 
@@ -200,19 +202,17 @@ public class LegacyDownloadTest {
                 assertTrue(blocked.await(4, TimeUnit.SECONDS));
                 queue.stop(id, false);
             }
-            long beforeRetry = 4096 + 3072;
+            long beforeRetry = 3072;
             DownloadJob stopped = await(id, pause ? DownloadStatus.PAUSED : DownloadStatus.FAILED);
             assertEquals(beforeRetry, stopped.bytesDownloaded);
             restart();
             queue.resume(id);
             DownloadJob done = await(id, DownloadStatus.COMPLETED);
-            assertEquals(beforeRetry + 6976, done.bytesDownloaded);
+            assertEquals(6976, done.bytesDownloaded);
+            assertEquals(6976, done.mediaBytes);
             assertEquals(-1, done.getProgressPercent());
-            long last = 4096;
-            for (long saved : savedBytes) {
-                assertTrue(saved + " after " + last, saved >= last);
-                last = saved;
-            }
+            assertEquals(4096L, savedBytes.get(0).longValue());
+            assertEquals(2, Collections.frequency(savedBytes, 0L));
             checkHeaders();
         } finally { release.countDown(); }
     }

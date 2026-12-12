@@ -23,58 +23,42 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="@dimen/vs_10"
             android:gravity="center"
-            android:lineSpacingMultiplier="0"            
+            android:lineSpacingMultiplier="0"
             android:singleLine="true"
             android:textColor="@color/dialog_text_primary"
             android:textSize="@dimen/ts_26"
             android:textStyle="bold"
             android:text="确定全部删除 ?" />
 
+        <TextView
+            android:id="@+id/confirmMessage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="4"
+            android:textColor="@color/dialog_text_primary"
+            android:textSize="@dimen/ts_20"
+            android:visibility="gone" />
+
         <TableRow
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
 
-        <TextView
-            android:id="@+id/btnConfirm"
-            android:layout_width="@dimen/vs_50"
-            android:layout_height="@dimen/vs_50"
-            android:layout_margin="@dimen/vs_10"
-            android:layout_gravity="center"
-            android:layout_weight="1"
-            android:background="@drawable/button_danmu_setting"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:maxLines="1"
-            android:shadowColor="@color/color_000000_60"
-            android:shadowDx="0"
-            android:shadowDy="0"
-            android:shadowRadius="5"
-            android:text="是"
-            android:textColor="@color/dialog_text_primary"
-            android:textColorHint="@color/dialog_text_hint"
-            android:textSize="@dimen/ts_20" />
+            <TextView
+                android:id="@+id/btnConfirm"
+                style="@style/ConfirmDialogButton"
+                android:text="是" />
 
-        <TextView
-            android:id="@+id/btnCancel"
-            android:layout_width="@dimen/vs_50"
-            android:layout_height="@dimen/vs_50"
-            android:layout_margin="@dimen/vs_10"
-            android:layout_gravity="center"
-            android:layout_weight="1"
-            android:background="@drawable/button_danmu_setting"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:maxLines="1"
-            android:shadowColor="@color/color_000000_60"
-            android:shadowDx="0"
-            android:shadowDy="0"
-            android:shadowRadius="5"
-            android:text="否"
-            android:textColor="@color/dialog_text_primary"
-            android:textColorHint="@color/dialog_text_hint"
-            android:textSize="@dimen/ts_20" />
+            <TextView
+                android:id="@+id/btnCancel"
+                style="@style/ConfirmDialogButton"
+                android:text="否" />
+
+            <TextView
+                android:id="@+id/btnAlternative"
+                style="@style/ConfirmDialogButton"
+                android:visibility="gone" />
 
         </TableRow>
     </LinearLayout>
