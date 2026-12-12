@@ -48,6 +48,7 @@ import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.ui.adapter.SeriesAdapter;
 import com.github.tvbox.osc.ui.adapter.SeriesFlagAdapter;
 import com.github.tvbox.osc.ui.dialog.DescDialog;
+import com.github.tvbox.osc.ui.dialog.EpisodeDialog;
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog;
 import com.github.tvbox.osc.ui.fragment.PlayFragment;
 import com.github.tvbox.osc.util.DefaultConfig;
@@ -203,7 +204,7 @@ public class DetailActivity extends BaseActivity {
         tvDes = findViewById(R.id.tvDes);
         tvPlay = findViewById(R.id.tvPlay);
         tvDownload = findViewById(R.id.tvDownload);
-        tvDownload.setOnClickListener(view -> downloadSelectedEpisode());
+        tvDownload.setOnClickListener(view -> chooseDownloadEpisode());
 //        tvSort = findViewById(R.id.tvSort);
         tvDesc = findViewById(R.id.tvDesc);
         tvSeriesSort = findViewById(R.id.mSeriesSortTv);
@@ -642,17 +643,33 @@ public class DetailActivity extends BaseActivity {
 
     private List<Runnable> pauseRunnable = null;
 
-    private void downloadSelectedEpisode() {
+    private void chooseDownloadEpisode() {
         if (downloadResolver != null) return;
         String flag = vodInfo == null ? null : vodInfo.playFlag;
         int index = vodInfo == null ? -1 : vodInfo.playIndex;
         List<VodInfo.VodSeries> episodes = vodInfo == null || vodInfo.seriesMap == null
                 ? null : vodInfo.seriesMap.get(flag);
-        if (episodes == null || index < 0 || index >= episodes.size()) {
+        if (episodes == null || episodes.isEmpty()) {
             Toast.makeText(this, R.string.download_select_episode, Toast.LENGTH_SHORT).show();
             return;
         }
-        VodInfo.VodSeries episode = episodes.get(index);
+        String site = sourceKey;
+        String vodId = vodInfo.id;
+        String title = vodInfo.name;
+        List<VodInfo.VodSeries> choices = new ArrayList<>(episodes);
+        if (choices.size() == 1 && index == 0) {
+            downloadEpisode(site, vodId, title, flag, index, choices.get(index));
+        } else {
+            new EpisodeDialog(this, getString(R.string.download_select_episode), choices, index,
+                    choice -> downloadEpisode(site, vodId, title, flag, choice, choices.get(choice))).show();
+        }
+    }
+
+    private void downloadEpisode(String site, String vodId, String title, String flag, int index,
+                                 VodInfo.VodSeries episode) {
+        if (downloadResolver != null || isFinishing() || isDestroyed()) return;
+        PlayFragment.MediaQuality quality = playFragment == null ? null
+                : playFragment.getDownloadQuality(site, vodId, flag, episode);
         Fragment restored = getSupportFragmentManager().findFragmentByTag(DOWNLOAD_RESOLVER_TAG);
         FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
         if (restored != null) transaction.remove(restored);
@@ -660,8 +677,7 @@ public class DetailActivity extends BaseActivity {
         transaction.add(resolver, DOWNLOAD_RESOLVER_TAG).commitNow();
         downloadResolver = resolver;
         tvDownload.setText(R.string.download_resolving);
-        String mediaId = vodInfo.id + ":" + flag + ":" + index;
-        resolver.resolveDownload(sourceKey, mediaId, vodInfo.name + " " + episode.name, flag, episode.url,
+        resolver.resolveDownload(site, vodId, title, flag, index, episode, quality,
                 (request, errorMessage) -> {
                     getSupportFragmentManager().beginTransaction().remove(resolver).commitAllowingStateLoss();
                     downloadResolver = null;

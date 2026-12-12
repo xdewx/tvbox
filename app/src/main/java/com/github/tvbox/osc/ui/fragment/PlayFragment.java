@@ -154,6 +154,8 @@ public class PlayFragment extends BaseLazyFragment {
     private SourceViewModel sourceViewModel;
     private Observer<JSONObject> playResultObserver;
     private JSONObject qualityResult;
+    private MediaQuality selectedQuality;
+    private String playingEpisodeName;
     private Handler mHandler;
     private boolean exitingPreview = false;
     private boolean audioPlayback;
@@ -198,13 +200,15 @@ public class PlayFragment extends BaseLazyFragment {
         return isDownloadResolver() ? null : super.onCreateView(inflater, container, state);
     }
 
-    public void resolveDownload(String siteKey, String mediaId, String title, String flag, String episodeUrl,
+    public void resolveDownload(String siteKey, String vodId, String title, String flag, int index,
+                                VodInfo.VodSeries episode, @Nullable MediaQuality quality,
                                 DownloadResolutionCallback callback) {
         downloadResolution = callback;
-        downloadMediaId = mediaId;
-        downloadTitle = title;
+        downloadMediaId = vodId + ":" + flag + ":" + index;
+        downloadTitle = title + " " + episode.name;
         sourceKey = siteKey;
         sourceBean = ApiConfig.get().getSource(siteKey);
+        String episodeUrl = episode.url;
         if (TextUtils.isEmpty(episodeUrl) || Jianpian.isJpUrl(episodeUrl) || Thunder.isSupportUrl(episodeUrl)) {
             finishDownloadResolution(null, R.string.download_unsupported);
             return;
@@ -218,7 +222,7 @@ public class PlayFragment extends BaseLazyFragment {
                 return;
             }
             try {
-                resolveMedia(info);
+                resolveMedia(info, mediaUrl(info, quality));
             } catch (RuntimeException ignored) {
                 finishDownloadResolution(null, R.string.download_resolve_failed);
             }
@@ -227,7 +231,7 @@ public class PlayFragment extends BaseLazyFragment {
         mHandler.postDelayed(() -> finishDownloadResolution(null, R.string.download_resolve_timeout),
                 getResolvePlayUrlTimeoutMs() + 20_000L);
         try {
-            sourceViewModel.getPlay(siteKey, flag, mediaId, episodeUrl, "");
+            sourceViewModel.getPlay(siteKey, flag, downloadMediaId, episodeUrl, "", vodId, episode.name);
         } catch (RuntimeException ignored) {
             finishDownloadResolution(null, R.string.download_resolve_failed);
         }
@@ -1318,7 +1322,7 @@ public class PlayFragment extends BaseLazyFragment {
         playResultObserver = new Observer<JSONObject>() {
             @Override
             public void onChanged(JSONObject info) {
-                if (info == null) publishQuality(null);
+                if (info == null) publishQuality(null, null);
                 if (info != null) {
                     try {
                         if (isStalePlayResult(info)) {
@@ -1326,7 +1330,8 @@ public class PlayFragment extends BaseLazyFragment {
                             return;
                         }
                         mHandler.removeMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT);
-                        publishQuality(info);
+                        String defaultUrl = mediaUrl(info, null);
+                        publishQuality(info, defaultUrl);
                         clearResolvedPlayback();
                         progressKey = info.optString("proKey", null);
                         playSubtitle = info.optString("subt", "");
@@ -1367,7 +1372,7 @@ public class PlayFragment extends BaseLazyFragment {
                         }
                         String danmaku = info.optString("danmaku", "").trim();
                         final String danmuProgressKey = progressKey;
-                        resolveMedia(info);
+                        resolveMedia(info, defaultUrl);
                         if (TextUtils.isEmpty(danmaku)) {
                             checkDanmu("");
                             searchDanmu("");
@@ -1390,9 +1395,7 @@ public class PlayFragment extends BaseLazyFragment {
         sourceViewModel.playResult.observeForever(playResultObserver);
     }
 
-    private void resolveMedia(JSONObject info) {
-        String url = info.optString("url", "");
-        if (url.startsWith("[")) url = VodController.firstUrlByArray(url);
+    private void resolveMedia(JSONObject info, String url) {
         String playUrl = info.optString("playUrl", "");
         String flag = info.optString("flag");
         boolean parse = "1".equals(info.optString("parse", "1"));
@@ -1415,31 +1418,73 @@ public class PlayFragment extends BaseLazyFragment {
             JSONArray urls = new JSONArray(qualityResult.optString("url"));
             String url = urls.optString(position * 2 + 1);
             if (TextUtils.isEmpty(url)) return false;
-            String playUrl = qualityResult.optString("playUrl", "");
-            String flag = qualityResult.optString("flag");
-            boolean parse = qualityResult.optString("parse", "1").equals("1");
-            boolean jx = qualityResult.optString("jx", "0").equals("1");
-            HashMap<String, String> headers = getHeaders(qualityResult);
-            if (parse || jx) {
-                boolean userJxList = (playUrl.isEmpty() && ApiConfig.get().getVipParseFlags().contains(flag)) || jx;
-                initParse(flag, userJxList, playUrl, url);
-            } else {
-                mController.showParse(false);
-                playUrl(playUrl + url, headers);
-            }
+            String label = urls.optString(position * 2);
+            resolveMedia(qualityResult, url);
+            selectedQuality = new MediaQuality(label, url);
             return true;
         } catch (Throwable th) {
             return false;
         }
     }
 
-    private void publishQuality(JSONObject info) {
+    @Nullable
+    public MediaQuality getDownloadQuality(String site, String vodId, String flag, VodInfo.VodSeries episode) {
+        if (qualityResult == null || mVodInfo == null || !TextUtils.equals(site, sourceKey)
+                || !TextUtils.equals(vodId, mVodInfo.id) || !TextUtils.equals(flag, mVodInfo.playFlag)
+                || !TextUtils.equals(episode.name, playingEpisodeName)
+                || !TextUtils.equals(episode.url, qualityResult.optString("key"))) return null;
+        return selectedQuality;
+    }
+
+    private static String mediaUrl(JSONObject info, @Nullable MediaQuality quality) {
+        String url = info.optString("url", "");
+        if (!url.startsWith("[")) return url;
+        if (quality != null) {
+            try {
+                String match = quality.matchUrl(new JSONArray(url));
+                if (!TextUtils.isEmpty(match)) return match;
+            } catch (JSONException ignored) {
+                // The existing default selection also accepts a raw URL.
+            }
+        }
+        return VodController.firstUrlByArray(url);
+    }
+
+    public static final class MediaQuality {
+        private final String label;
+        private final String url;
+
+        private MediaQuality(String label, String url) {
+            this.label = label;
+            this.url = url;
+        }
+
+        private String matchUrl(JSONArray options) {
+            String matchingLabel = "";
+            for (int i = 0; i + 1 < options.length(); i += 2) {
+                String candidate = options.optString(i + 1);
+                if (url.equals(candidate)) return candidate;
+                if (matchingLabel.isEmpty() && label.equals(options.optString(i))) matchingLabel = candidate;
+            }
+            return matchingLabel;
+        }
+    }
+
+    private void publishQuality(JSONObject info, @Nullable String defaultUrl) {
+        selectedQuality = null;
         try {
             JSONArray urls = new JSONArray(info == null ? "" : info.optString("url"));
             if (urls.length() < 4 || urls.length() % 2 != 0) throw new JSONException("invalid quality urls");
             qualityResult = new JSONObject(info.toString());
+            for (int i = 0; i < urls.length(); i += 2) {
+                if (urls.optString(i + 1).equals(defaultUrl)) {
+                    selectedQuality = new MediaQuality(urls.optString(i), defaultUrl);
+                    break;
+                }
+            }
             EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_PLAY_QUALITY, qualityResult));
         } catch (Throwable th) {
+            selectedQuality = null;
             qualityResult = null;
             EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_PLAY_QUALITY, null));
         }
@@ -2078,6 +2123,7 @@ public class PlayFragment extends BaseLazyFragment {
         playArtwork = "";
         exitingPreview = false;
         VodInfo.VodSeries vs = mVodInfo.seriesMap.get(mVodInfo.playFlag).get(mVodInfo.playIndex);
+        playingEpisodeName = vs.name;
         EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodInfo));
         if (reusePlayer) {
             mPlayLoadTip.setVisibility(View.GONE);
@@ -2090,6 +2136,7 @@ public class PlayFragment extends BaseLazyFragment {
         mController.setTitle(playTitleInfo);
 
         stopParse();
+        publishQuality(null, null);
         playbackStarted = false;
         playTimeoutBasePosition = 0;
         clearResolvedPlayback();
@@ -2169,7 +2216,8 @@ public class PlayFragment extends BaseLazyFragment {
             mController.showParse(false);
             return;
         }
-        sourceViewModel.getPlay(sourceKey, mVodInfo.playFlag, progressKey, vs.url, subtitleCacheKey);
+        sourceViewModel.getPlay(sourceKey, mVodInfo.playFlag, progressKey, vs.url, subtitleCacheKey,
+                mVodInfo.id, vs.name);
     }
 
     private void inheritProgressIfNeeded() {

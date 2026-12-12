@@ -65,6 +65,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
@@ -101,8 +102,9 @@ public class SourceViewModel extends ViewModel {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final AtomicInteger playRequestSeq = new AtomicInteger();
     private final Object playHttpTag = new Object();
-    private final Object playExtensionLock = new Object();
+    private final Object playRequestLock = new Object();
     private Call playExtensionCall;
+    private InFlightPlayRequests.Subscription spiderPlaySubscription;
 
     public SourceViewModel() {
         sortResult = new MutableLiveData<>();
@@ -117,6 +119,8 @@ public class SourceViewModel extends ViewModel {
     }
 
     public static final ExecutorService spThreadPool = Executors.newSingleThreadExecutor();
+    private static final InFlightPlayRequests<SpiderPlayKey, String> spiderPlayRequests =
+            new InFlightPlayRequests<>(spThreadPool);
     private static final ExecutorService httpPrepareThreadPool = Executors.newFixedThreadPool(3);
     // Preview and download can both resolve a cold extension while source searches are waiting.
     private static final ExecutorService playExtensionThreadPool = Executors.newFixedThreadPool(2);
@@ -1169,7 +1173,8 @@ public class SourceViewModel extends ViewModel {
         }
     }
     // playerContent
-    public void getPlay(String sourceKey, String playFlag, String progressKey, String url, String subtitleKey) {
+    public void getPlay(String sourceKey, String playFlag, String progressKey, String url, String subtitleKey,
+                        String vodId, String episodeName) {
         final int requestSeq = nextPlayRequest();
         SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
         boolean pushFallback = isPushFallback(sourceKey, sourceBean);
@@ -1181,59 +1186,13 @@ public class SourceViewModel extends ViewModel {
         }
         int type = sourceBean.getType();
         if (type == 3) {
-            spThreadPool.execute(new Runnable() {
-                @Override
-                public void run() {
-                    ExecutorService executor = Executors.newSingleThreadExecutor();
-                    Future<String> future = executor.submit(new Callable<String>() {
-                        @Override
-                        public String call() throws Exception {
-                            Spider sp = ApiConfig.get().getCSP(sourceBean);
-                            if (TextUtils.isEmpty(requestUrl)) return "";
-                            try {
-                                LOG.i("echo--getPlay--id: " + requestUrl);
-                                return sp.playerContent(playFlag, requestUrl, ApiConfig.get().getVipParseFlags());
-                            } catch (Exception e) {
-                                LOG.i("echo--getPlay--error: " + e.getMessage());
-                                return "";
-                            }
-                        }
-                    });
-
-                    try {
-                        String json = future.get(sourceBean.getPlayTimeoutSeconds(), TimeUnit.SECONDS);
-                        LOG.i("echo--getPlay--result:" + json);
-                        // 处理返回的 JSON
-                        if (!TextUtils.isEmpty(json)) {
-                            JSONObject result = normalizePlayerResult(new JSONObject(json));
-                            result.put("key", url);
-                            mergePushHeaders(result, pushUrl);
-                            result.put("proKey", progressKey);
-                            result.put("subtKey", subtitleKey);
-                            if (!result.has("flag"))
-                                result.put("flag", playFlag);
-                            if (TextUtils.isEmpty(result.optString("url", "")) && shouldDirectPlay(sourceBean, requestUrl)) {
-                                postPlayResult(requestSeq, createDirectPlayResult(url, pushUrl, progressKey, subtitleKey, playFlag));
-                            } else {
-                                postPlayResult(requestSeq, result);
-                            }
-                        } else {
-                            postPlayResult(requestSeq, null);
-                        }
-                    } catch (TimeoutException e) {
-                        // 如果超时了，处理超时逻辑
-                        LOG.i("echo--getPlay--timeout");
-                        future.cancel(true);
-                        postPlayResult(requestSeq, null);
-                    } catch (Exception e) {
-                        // 捕获其他异常
-                        LOG.i("echo--getPlay--error: " + e.getMessage());
-                        postPlayResult(requestSeq, null);
-                    } finally {
-                        executor.shutdown();
-                    }
-                }
-            });
+            SpiderPlayKey key = new SpiderPlayKey(sourceBean, playFlag, vodId, episodeName, requestUrl);
+            synchronized (playRequestLock) {
+                if (requestSeq != playRequestSeq.get()) return;
+                spiderPlaySubscription = spiderPlayRequests.subscribe(key,
+                        () -> readSpiderPlayContent(sourceBean, playFlag, requestUrl),
+                        json -> processSpiderPlayResult(requestSeq, json, url, pushUrl, progressKey, subtitleKey, playFlag));
+            }
         } else if (type == 0 || type == 1) {
             JSONObject result = new JSONObject();
             try {
@@ -1279,6 +1238,70 @@ public class SourceViewModel extends ViewModel {
             }
         } else {
             postPlayResult(requestSeq, null);
+        }
+    }
+
+    private String readSpiderPlayContent(SourceBean source, String flag, String url) throws Exception {
+        if (TextUtils.isEmpty(url)) return null;
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<String> future = executor.submit(() ->
+                ApiConfig.get().getCSP(source).playerContent(flag, url, ApiConfig.get().getVipParseFlags()));
+        try {
+            return future.get(source.getPlayTimeoutSeconds(), TimeUnit.SECONDS);
+        } finally {
+            future.cancel(true);
+            executor.shutdownNow();
+        }
+    }
+
+    private void processSpiderPlayResult(int requestSeq, String json, String url, PushUrl pushUrl,
+                                         String progressKey, String subtitleKey, String playFlag) {
+        if (requestSeq != playRequestSeq.get()) return;
+        if (TextUtils.isEmpty(json)) {
+            postPlayResult(requestSeq, null);
+            return;
+        }
+        try {
+            JSONObject result = normalizePlayerResult(new JSONObject(json));
+            result.put("key", url);
+            mergePushHeaders(result, pushUrl);
+            result.put("proKey", progressKey);
+            result.put("subtKey", subtitleKey);
+            if (!result.has("flag")) result.put("flag", playFlag);
+            if (TextUtils.isEmpty(result.optString("url", "")) && shouldDirectPlay(pushUrl.url)) {
+                result = createDirectPlayResult(url, pushUrl, progressKey, subtitleKey, playFlag);
+            }
+            postPlayResult(requestSeq, result);
+        } catch (Exception ignored) {
+            postPlayResult(requestSeq, null);
+        }
+    }
+
+    private static final class SpiderPlayKey {
+        private final SourceBean source;
+        private final String flag;
+        private final String vodId;
+        private final String episodeName;
+        private final String url;
+
+        SpiderPlayKey(SourceBean source, String flag, String vodId, String episodeName, String url) {
+            this.source = source;
+            this.flag = flag;
+            this.vodId = vodId;
+            this.episodeName = episodeName;
+            this.url = url;
+        }
+
+        @Override public boolean equals(Object other) {
+            if (!(other instanceof SpiderPlayKey)) return false;
+            SpiderPlayKey key = (SpiderPlayKey) other;
+            return source == key.source && Objects.equals(flag, key.flag)
+                    && Objects.equals(vodId, key.vodId) && Objects.equals(episodeName, key.episodeName)
+                    && Objects.equals(url, key.url);
+        }
+
+        @Override public int hashCode() {
+            return Objects.hash(System.identityHashCode(source), flag, vodId, episodeName, url);
         }
     }
 
@@ -1334,8 +1357,12 @@ public class SourceViewModel extends ViewModel {
     }
 
     private int nextPlayRequest() {
-        synchronized (playExtensionLock) {
+        synchronized (playRequestLock) {
             int sequence = playRequestSeq.incrementAndGet();
+            if (spiderPlaySubscription != null) {
+                spiderPlaySubscription.cancel();
+                spiderPlaySubscription = null;
+            }
             if (playExtensionCall != null) {
                 playExtensionCall.cancel();
                 playExtensionCall = null;
@@ -1347,7 +1374,7 @@ public class SourceViewModel extends ViewModel {
     private String readPlayExtension(String extension, int requestSeq) throws IOException {
         Call call = OkHttp.newCall(extension);
         call.timeout().timeout(EXTENSION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        synchronized (playExtensionLock) {
+        synchronized (playRequestLock) {
             if (requestSeq != playRequestSeq.get()) return "";
             playExtensionCall = call;
         }
@@ -1358,15 +1385,14 @@ public class SourceViewModel extends ViewModel {
         } catch (IOException ignored) {
             return "";
         } finally {
-            synchronized (playExtensionLock) {
+            synchronized (playRequestLock) {
                 if (playExtensionCall == call) playExtensionCall = null;
             }
         }
     }
 
-    private boolean shouldDirectPlay(SourceBean sourceBean, String requestUrl) {
-        return sourceBean != null
-                && !TextUtils.isEmpty(requestUrl)
+    private boolean shouldDirectPlay(String requestUrl) {
+        return !TextUtils.isEmpty(requestUrl)
                 && (requestUrl.startsWith("http://") || requestUrl.startsWith("https://"));
     }
 
