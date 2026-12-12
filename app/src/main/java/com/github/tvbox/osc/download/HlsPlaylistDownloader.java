@@ -150,13 +150,14 @@ final class HlsPlaylistDownloader {
                 while ((count = in.read(buffer)) != -1) {
                     if (progress.isCancelled()) throw new InterruptedException("下载已取消");
                     out.write(buffer, 0, count);
-                    progress.onHlsBytesReceived(count);
                 }
             }
             long expected = response.body().contentLength();
-            if (target.length() == 0 || (expected >= 0 && target.length() != expected)) {
+            long received = target.length();
+            if (received == 0 || (expected >= 0 && received != expected)) {
                 throw new IOException("HLS 资源为空或不完整");
             }
+            progress.onHlsBytesReceived(received);
         }
     }
 

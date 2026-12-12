@@ -164,6 +164,49 @@ public class DownloadQueueTest {
         } finally { release.countDown(); }
     }
 
+    @Test public void restartsHlsProgressAfterTwoPausesAndStoresFinalMediaSize() throws Exception {
+        byte[] fragment = new byte[4096];
+        CountDownLatch[] stalled = {new CountDownLatch(1), new CountDownLatch(1)};
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger attempts = new AtomicInteger();
+        byte[] playlist = ("#EXTM3U\n#EXTINF:1,\nfirst.ts\n#EXTINF:1,\nsecond.ts\n"
+                + "#EXTINF:1,\nthird.ts\n#EXT-X-ENDLIST\n").getBytes(StandardCharsets.UTF_8);
+        try (DownloadTestServer server = new DownloadTestServer((path, headers) -> {
+            if (path.equals("/play")) {
+                attempts.incrementAndGet();
+                return DownloadTestServer.Result.body(playlist);
+            }
+            int attempt = attempts.get();
+            if ((attempt == 1 && path.equals("/second.ts")) || (attempt == 2 && path.equals("/third.ts"))) {
+                stalled[attempt - 1].countDown();
+                release.await(5, TimeUnit.SECONDS);
+            }
+            return DownloadTestServer.Result.body(fragment);
+        })) {
+            openQueue();
+            DownloadRequest request = server.request("/play");
+            queue.start(request);
+            for (int pass = 0; pass < stalled.length; pass++) {
+                assertTrue(stalled[pass].await(3, TimeUnit.SECONDS));
+                queue.stop(request.id, false);
+                DownloadJob paused = await(request, DownloadStatus.PAUSED);
+                assertEquals((pass + 1) * (long) fragment.length, paused.bytesDownloaded);
+                assertEquals(-1, paused.getProgressPercent());
+                assertEquals(0, paused.mediaBytes);
+                queue.resume(request.id);
+            }
+            DownloadJob done = await(request, DownloadStatus.COMPLETED);
+            assertEquals(3, attempts.get());
+            assertEquals(fragment.length * 3L, done.bytesDownloaded);
+            assertEquals(fragment.length * 3L, done.mediaBytes);
+            for (int index = 0; index < 3; index++) {
+                File file = new File(new File(done.localResource).getParentFile(),
+                        String.format(java.util.Locale.ROOT, "segment-%05d.ts", index));
+                assertEquals(fragment.length, file.length());
+            }
+        } finally { release.countDown(); }
+    }
+
     @Test public void publishesKnownMp4ProgressBeforeLastRangeCompletes() throws Exception {
         byte[] clip = FixtureProgress.media("blue.mp4");
         CountDownLatch lastRange = new CountDownLatch(1);

@@ -9,13 +9,17 @@ import android.text.TextWatcher;
 import android.text.format.DateFormat;
 import android.text.format.Formatter;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.appcompat.app.AlertDialog;
+import androidx.annotation.NonNull;
+import androidx.core.view.OneShotPreDrawListener;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.base.BaseActivity;
@@ -23,26 +27,29 @@ import com.github.tvbox.osc.download.DownloadJob;
 import com.github.tvbox.osc.download.DownloadRepository;
 import com.github.tvbox.osc.download.DownloadStatus;
 import com.github.tvbox.osc.download.VideoDownloadService;
+import com.github.tvbox.osc.ui.dialog.DownloadConfirmDialog;
+import com.owen.tvrecyclerview.widget.TvRecyclerView;
+import com.owen.tvrecyclerview.widget.V7LinearLayoutManager;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class VideoDownloadsActivity extends BaseActivity {
-    private LinearLayout list;
+    private TvRecyclerView list;
+    private View back;
     private TextView empty;
     private EditText search;
-    private DownloadRepository repository;
+    private final HistoryAdapter adapter = new HistoryAdapter();
+    private boolean readingHistory;
+    private boolean refreshPending;
     private boolean removing;
-    private final Map<String, Row> rows = new HashMap<>();
+    private RemovalFocus removalFocus;
     private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
     private final BroadcastReceiver changes = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) { render(); }
@@ -51,11 +58,14 @@ public final class VideoDownloadsActivity extends BaseActivity {
     @Override protected int getLayoutResID() { return R.layout.activity_video_downloads; }
 
     @Override protected void init() {
-        repository = DownloadRepository.get(this);
         list = findViewById(R.id.download_list);
+        list.setLayoutManager(new V7LinearLayoutManager(this, RecyclerView.VERTICAL, false));
+        list.setFocusable(false);
+        list.setItemAnimator(null);
+        list.setAdapter(adapter);
         empty = findViewById(R.id.download_empty);
         search = findViewById(R.id.download_search);
-        View back = findViewById(R.id.download_back);
+        back = findViewById(R.id.download_back);
         back.setOnClickListener(view -> finish());
         back.requestFocus();
         search.addTextChangedListener(new TextWatcher() {
@@ -81,45 +91,85 @@ public final class VideoDownloadsActivity extends BaseActivity {
         super.onDestroy();
     }
 
-    private void render() {
-        List<DownloadJob> jobs = repository.list();
-        String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-        List<DownloadJob> visible = new ArrayList<>();
-        for (DownloadJob job : jobs) {
-            if (job.request.title.toLowerCase(Locale.ROOT).contains(query)) visible.add(job);
-        }
-        // Keep storage order for old records with unknown timestamps, newest entry first.
-        Collections.reverse(visible);
-        Collections.sort(visible, (first, second) -> Long.compare(second.downloadedAt, first.downloadedAt));
-        empty.setText(jobs.isEmpty() ? R.string.download_empty : R.string.download_no_matches);
-        empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
+    private String query() {
+        return search.getText().toString().trim().toLowerCase(Locale.ROOT);
+    }
 
-        Set<String> ids = new HashSet<>();
-        for (DownloadJob job : visible) ids.add(job.request.id);
-        // Progress changes should preserve the focused remote-control button.
-        for (int index = list.getChildCount() - 1; index >= 0; index--) {
-            View item = list.getChildAt(index);
-            if (!ids.contains(item.getTag())) {
-                rows.remove(item.getTag());
-                list.removeViewAt(index);
-            }
+    private void render() {
+        if (isFinishing() || isDestroyed()) return;
+        if (readingHistory) {
+            refreshPending = true;
+            return;
         }
-        for (int index = 0; index < visible.size(); index++) {
-            DownloadJob job = visible.get(index);
-            String id = job.request.id;
-            Row row = rows.get(id);
-            if (row == null) {
-                row = new Row();
-                row.view.setTag(id);
-                rows.put(id, row);
-                list.addView(row.view, index);
-            } else if (list.getChildAt(index) != row.view) {
-                View focused = row.view.findFocus();
-                list.removeView(row.view);
-                list.addView(row.view, index);
-                if (focused != null) focused.requestFocus();
+        readingHistory = true;
+        String requestedQuery = query();
+        fileWorker.execute(() -> {
+            List<DownloadJob> jobs = DownloadRepository.get(this).list();
+            List<DownloadJob> visible = new ArrayList<>();
+            for (DownloadJob job : jobs) {
+                if (job.request.title.toLowerCase(Locale.ROOT).contains(requestedQuery)) visible.add(job);
             }
-            row.bind(job);
+            // Keep storage order for old records with unknown timestamps, newest entry first.
+            Collections.reverse(visible);
+            Collections.sort(visible, (first, second) -> Long.compare(second.downloadedAt, first.downloadedAt));
+            runOnUiThread(() -> {
+                readingHistory = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (requestedQuery.equals(query())) {
+                    adapter.submitList(visible, () -> {
+                        if (!requestedQuery.equals(query()) || isFinishing() || isDestroyed()) return;
+                        empty.setText(jobs.isEmpty() ? R.string.download_empty : R.string.download_no_matches);
+                        empty.setVisibility(visible.isEmpty() ? View.VISIBLE : View.GONE);
+                        restoreRemovalFocus(requestedQuery);
+                    });
+                }
+                if (refreshPending) {
+                    refreshPending = false;
+                    render();
+                }
+            });
+        });
+    }
+
+    private void restoreRemovalFocus(String query) {
+        RemovalFocus focus = removalFocus;
+        if (focus == null) return;
+        if (!focus.query.equals(query) || search.hasFocus()) {
+            removalFocus = null;
+            return;
+        }
+        if (adapter.positionOf(focus.id) != RecyclerView.NO_POSITION) return;
+        removalFocus = null;
+        if (adapter.getItemCount() == 0) {
+            back.requestFocusFromTouch();
+            return;
+        }
+        int position = Math.min(focus.position, adapter.getItemCount() - 1);
+        String targetId = adapter.getCurrentList().get(position).request.id;
+        if (focusRow(position)) return;
+        list.scrollToPosition(position);
+        OneShotPreDrawListener.add(list, () -> {
+            if (focus.query.equals(query()) && !search.hasFocus()) focusRow(adapter.positionOf(targetId));
+        });
+    }
+
+    private boolean focusRow(int position) {
+        if (position == RecyclerView.NO_POSITION) return false;
+        Row row = (Row) list.findViewHolderForAdapterPosition(position);
+        if (row == null) return false;
+        View action = row.primary.getVisibility() == View.VISIBLE ? row.primary : row.secondary;
+        return action.requestFocusFromTouch();
+    }
+
+    private static final class RemovalFocus {
+        final String id;
+        final int position;
+        final String query;
+
+        RemovalFocus(String id, int position, String query) {
+            this.id = id;
+            this.position = position;
+            this.query = query;
         }
     }
 
@@ -130,7 +180,6 @@ public final class VideoDownloadsActivity extends BaseActivity {
             time = DateFormat.getDateFormat(this).format(date) + " " + DateFormat.getTimeFormat(this).format(date);
         }
         long bytes = job.status == DownloadStatus.COMPLETED ? job.mediaBytes : job.totalBytes;
-        if (bytes <= 0) bytes = job.bytesDownloaded;
         String size = bytes > 0 ? Formatter.formatShortFileSize(this, bytes) : getString(R.string.download_size_unknown);
         return getString(R.string.download_metadata, time, size);
     }
@@ -155,26 +204,27 @@ public final class VideoDownloadsActivity extends BaseActivity {
 
     private void confirmRemoval(DownloadJob job) {
         if (removing) return;
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.download_delete_title)
-                .setMessage(getString(R.string.download_delete_message, job.request.title))
-                .setNeutralButton(android.R.string.cancel, null)
-                .setNegativeButton(R.string.download_delete_record, (ignored, which) ->
-                        remove(job, DownloadRepository.Removal.RECORD_ONLY))
-                .setPositiveButton(R.string.download_delete_files, (ignored, which) ->
-                        remove(job, DownloadRepository.Removal.RECORD_AND_FILES))
-                .show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).requestFocus();
+        DownloadConfirmDialog dialog = new DownloadConfirmDialog(this, R.string.download_delete_title,
+                getString(R.string.download_delete_message, job.request.title), R.string.download_delete_record,
+                () -> remove(job, DownloadRepository.Removal.RECORD_ONLY));
+        dialog.setAlternative(R.string.download_delete_files,
+                () -> remove(job, DownloadRepository.Removal.RECORD_AND_FILES));
+        dialog.show();
     }
 
     private void remove(DownloadJob job, DownloadRepository.Removal removal) {
         if (removing) return;
         removing = true;
+        int position = adapter.positionOf(job.request.id);
+        RemovalFocus focus = new RemovalFocus(job.request.id, position, query());
         fileWorker.execute(() -> {
-            DownloadRepository.RemovalResult result = repository.remove(job.request.id, removal);
+            DownloadRepository.RemovalResult result = DownloadRepository.get(this).remove(job.request.id, removal);
             runOnUiThread(() -> {
                 removing = false;
                 if (isFinishing() || isDestroyed()) return;
+                if (result == DownloadRepository.RemovalResult.REMOVED && position != RecyclerView.NO_POSITION) {
+                    removalFocus = focus;
+                }
                 render();
                 if (result == DownloadRepository.RemovalResult.FILE_DELETE_FAILED) {
                     Toast.makeText(this, R.string.download_delete_failed, Toast.LENGTH_LONG).show();
@@ -186,14 +236,8 @@ public final class VideoDownloadsActivity extends BaseActivity {
     }
 
     private void confirmCancel(DownloadJob job) {
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.download_cancel_title)
-                .setMessage(R.string.download_cancel_message)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.download_cancel_action,
-                        (ignored, which) -> command(job, VideoDownloadService.ACTION_CANCEL))
-                .show();
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+        new DownloadConfirmDialog(this, R.string.download_cancel_title, getString(R.string.download_cancel_message),
+                R.string.download_cancel_action, () -> command(job, VideoDownloadService.ACTION_CANCEL)).show();
     }
 
     private void command(DownloadJob job, String action) {
@@ -207,16 +251,58 @@ public final class VideoDownloadsActivity extends BaseActivity {
         startActivity(intent);
     }
 
-    private final class Row {
-        final View view = getLayoutInflater().inflate(R.layout.item_video_download, list, false);
-        final TextView title = view.findViewById(R.id.download_title);
-        final TextView metadata = view.findViewById(R.id.download_metadata);
-        final TextView status = view.findViewById(R.id.download_status);
-        final Button primary = view.findViewById(R.id.download_primary);
-        final Button secondary = view.findViewById(R.id.download_secondary);
+    private static final DiffUtil.ItemCallback<DownloadJob> JOB_DIFF = new DiffUtil.ItemCallback<DownloadJob>() {
+        @Override public boolean areItemsTheSame(@NonNull DownloadJob oldJob, @NonNull DownloadJob newJob) {
+            return oldJob.request.id.equals(newJob.request.id);
+        }
+
+        @Override public boolean areContentsTheSame(@NonNull DownloadJob oldJob, @NonNull DownloadJob newJob) {
+            return oldJob.status == newJob.status
+                    && oldJob.bytesDownloaded == newJob.bytesDownloaded
+                    && oldJob.totalBytes == newJob.totalBytes
+                    && oldJob.mediaBytes == newJob.mediaBytes
+                    && oldJob.downloadedAt == newJob.downloadedAt
+                    && oldJob.request.title.equals(newJob.request.title)
+                    && Objects.equals(oldJob.localResource, newJob.localResource)
+                    && Objects.equals(oldJob.error, newJob.error);
+        }
+    };
+
+    private final class HistoryAdapter extends ListAdapter<DownloadJob, Row> {
+        HistoryAdapter() { super(JOB_DIFF); }
+
+        @NonNull @Override public Row onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new Row(getLayoutInflater().inflate(R.layout.item_video_download, parent, false));
+        }
+
+        @Override public void onBindViewHolder(@NonNull Row row, int position) {
+            row.bind(getItem(position));
+        }
+
+        int positionOf(String id) {
+            List<DownloadJob> jobs = getCurrentList();
+            for (int index = 0; index < jobs.size(); index++) {
+                if (jobs.get(index).request.id.equals(id)) return index;
+            }
+            return RecyclerView.NO_POSITION;
+        }
+    }
+
+    private final class Row extends RecyclerView.ViewHolder {
+        final TextView title;
+        final TextView metadata;
+        final TextView status;
+        final Button primary;
+        final Button secondary;
         DownloadJob job;
 
-        Row() {
+        Row(View itemView) {
+            super(itemView);
+            title = itemView.findViewById(R.id.download_title);
+            metadata = itemView.findViewById(R.id.download_metadata);
+            status = itemView.findViewById(R.id.download_status);
+            primary = itemView.findViewById(R.id.download_primary);
+            secondary = itemView.findViewById(R.id.download_secondary);
             primary.setOnClickListener(view -> {
                 if (job.isActive()) command(job, VideoDownloadService.ACTION_PAUSE);
                 else if (job.status == DownloadStatus.COMPLETED) open(job);

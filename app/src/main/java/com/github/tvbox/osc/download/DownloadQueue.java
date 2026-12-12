@@ -148,7 +148,8 @@ final class DownloadQueue {
 
         @Override public void onHlsBytesReceived(long count) {
             playlistMediaBytes += count;
-            onProgress(job.bytesDownloaded + count, -1);
+            // HLS restarts from the first segment, so only this attempt counts.
+            onProgress(playlistMediaBytes, -1);
         }
 
         @Override public void onProgress(long bytes, long total) {
